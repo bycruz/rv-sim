@@ -1,8 +1,11 @@
-struct Emulator<T = i32> {
+pub struct Emulator<T = i32> {
 	pc: usize,
-	registers: [T; 32],
-	memory: Vec<u8>,
-	reversals: Vec<Action>
+
+	/// Stores actions that will revert the most recently executed action.
+	reversals: Vec<Action>,
+
+	pub registers: [T; 32],
+	pub memory: Vec<u8>
 }
 
 enum Instruction {
@@ -61,6 +64,7 @@ enum Instruction {
 #[derive(Debug, Clone, Copy)]
 enum Action {
 	WriteToReg { rd: u8, value: i32 },
+	WriteUpperToReg { rd: u8, value: i32 },
 	LoadToReg { rd: u8, addr: i32 },
 	StoreToMem { value: i32, addr: i32 },
 	Nothing,
@@ -249,13 +253,15 @@ impl Emulator {
 				value: self.registers[rs1 as usize] + self.registers[rs2 as usize],
 			},
 
+			Instruction::Lui { rd, imm } => Action::WriteUpperToReg { rd, value: imm },
+
 			_ => todo!(),
 		}
 	}
 
 	pub fn prepare_undo(&self, outcome: Action) -> Action {
 		let out = match outcome {
-			Action::WriteToReg { rd, .. } => Action::WriteToReg {
+			Action::WriteToReg { rd, .. } | Action::WriteUpperToReg { rd, .. } => Action::WriteToReg {
 				rd,
 				value: self.registers[rd as usize],
 			},
@@ -281,6 +287,11 @@ impl Emulator {
 			// Memory
 			Action::WriteToReg { rd, value } => {
 				self.registers[rd as usize] = value;
+				Action::Nothing
+			}
+
+			Action::WriteUpperToReg { rd, value } => {
+				self.registers[rd as usize] = ((value as u32 & 0xfffff000) | (self.registers[rd as usize] as u32 & 0x00000fff)) as i32;
 				Action::Nothing
 			}
 
@@ -345,27 +356,4 @@ impl Emulator {
 
 		Some(())
 	}
-}
-
-fn main() {
-	let t0 = 5;
-
-	let mut mem = vec![];
-	mem.extend(dasm::tier::raw::rv32::addi(t0, t0, 10).to_le_bytes());
-	mem.extend(dasm::tier::raw::rv32::add(t0, t0, t0).to_le_bytes());
-	mem.extend(dasm::tier::raw::rv32::addi(t0, t0, 10).to_le_bytes());
-	mem.extend(dasm::tier::raw::rv32::addi(t0, t0, 10).to_le_bytes());
-
-	let mut emu = Emulator::new();
-	emu.memory = mem;
-	emu.step();
-	emu.step();
-	emu.step();
-	emu.undo();
-	emu.undo();
-	emu.step();
-	emu.step();
-	emu.step();
-
-	println!("{}", emu.registers[t0 as usize]);
 }

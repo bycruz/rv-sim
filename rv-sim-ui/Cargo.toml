@@ -1,0 +1,8 @@
+[package]
+name = "rv-sim-ui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rv-sim = { path = "../rv-sim" }
+dasm = { workspace = true }

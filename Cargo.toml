@@ -1,7 +1,8 @@
-[package]
-name = "rvemu"
-version = "0.1.0"
-edition = "2024"
+[workspace]
+members = [
+    "rv-sim",
+    "rv-sim-ui",
+]
 
-[dependencies]
+[workspace.dependencies]
 dasm = { git = "https://github.com/DvvCz/dasm", version = "0.2.0" }

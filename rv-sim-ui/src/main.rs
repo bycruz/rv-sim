@@ -1,3 +1,25 @@
+#[derive(Default)]
+struct App {
+
+}
+
+#[derive(Debug)]
+enum Message {
+
+}
+
+impl App {
+	pub fn update(&mut self, _message: Message) {
+
+	}
+
+	pub fn view(&self) -> iced::Element<Message> {
+		iced::widget::column![
+			"Test"
+		].into()
+	}
+}
+
 fn main() {
 	let t0 = 5;
 
@@ -19,4 +41,6 @@ fn main() {
 	emu.step();
 
 	println!("{}", emu.registers[t0 as usize]);
+
+	iced::run("rv-sim", App::update, App::view).unwrap();
 }

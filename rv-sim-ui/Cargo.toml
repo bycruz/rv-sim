@@ -5,5 +5,7 @@ edition = "2024"
 
 [dependencies]
 rv-sim = { path = "../rv-sim" }
+rv-sim-asm = { path = "../rv-sim-asm" }
 dasm = { workspace = true }
 iced = "0.13.1"
+rfd = "0.15.2"

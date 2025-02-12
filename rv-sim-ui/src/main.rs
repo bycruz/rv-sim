@@ -1,15 +1,20 @@
-use iced::{widget::{button, column, row, text_editor}, Length};
+use iced::{
+	Length,
+	alignment::Vertical,
+	widget::{button, column, row, text, text_editor},
+};
 
 #[derive(Default)]
 struct Tab {
 	name: String,
 	path: Option<std::path::PathBuf>,
-	content: iced::widget::text_editor::Content
+	content: iced::widget::text_editor::Content,
+	emulator: Option<rv_sim::Emulator>,
 }
 
 struct App {
 	tabs: Vec<Tab>,
-	active_tab: usize
+	active_tab: usize,
 }
 
 impl Default for App {
@@ -19,104 +24,230 @@ impl Default for App {
 				Tab {
 					name: "main.asm".to_string(),
 					path: None,
-					content: iced::widget::text_editor::Content::new()
-				}
+					content: iced::widget::text_editor::Content::with_text("Hello, 1!"),
+					emulator: None,
+				},
+				Tab {
+					name: "main2.asm".to_string(),
+					path: None,
+					content: iced::widget::text_editor::Content::with_text("Hello, 2!"),
+					emulator: None,
+				},
 			],
-			active_tab: 0
+			active_tab: 0,
 		}
 	}
 }
 
-
-
 #[derive(Debug, Clone)]
 enum Message {
+	New,
+	Open,
+	Save,
 
+	Assemble,
+	Run,
+	Step,
+
+	SwitchTab(usize),
+	EditorAction(iced::widget::text_editor::Action),
 }
 
 impl App {
-	pub fn update(&mut self, _message: Message) {
+	pub fn update(&mut self, message: Message) {
+		match message {
+			Message::New => {
+				self.tabs.push(Tab {
+					name: "new.asm".to_string(),
+					path: None,
+					content: iced::widget::text_editor::Content::with_text(""),
+					emulator: None,
+				});
+			}
 
+			Message::Open => {
+				let f = rfd::FileDialog::new().add_filter("Assembly", &["asm"]).pick_file();
+
+				if let Some(p) = f {
+					let name = p.file_name().unwrap().to_str().unwrap().to_string();
+					let content = std::fs::read_to_string(&p).unwrap();
+
+					self.tabs.push(Tab {
+						name,
+						path: Some(p),
+						content: iced::widget::text_editor::Content::with_text(&content),
+						emulator: None,
+					});
+
+					self.active_tab = self.tabs.len() - 1;
+				}
+			}
+
+			Message::Save => {
+				let mut active = &mut self.tabs[self.active_tab];
+
+				if let Some(path) = &active.path {
+					std::fs::write(path, active.content.text()).unwrap();
+				} else {
+					let f = rfd::FileDialog::new()
+						.set_file_name(&active.name)
+						.add_filter("Assembly", &["asm"])
+						.save_file();
+
+					if let Some(p) = f {
+						std::fs::write(&p, active.content.text()).unwrap();
+						active.path = Some(p);
+					}
+				}
+			}
+
+			Message::Assemble => {
+				let mut active = &mut self.tabs[self.active_tab];
+				let asm = active.content.text();
+
+				let tokens = rv_sim_asm::tokenizer::tokenize(asm.as_bytes()).unwrap();
+				let ast = rv_sim_asm::parser::parse(tokens).unwrap();
+				let bytes = rv_sim_asm::assembler::assemble(&ast).unwrap();
+
+				let mut emulator = rv_sim::Emulator::new();
+				println!("{:?}", bytes);
+				emulator.memory = bytes;
+				active.emulator = Some(emulator);
+			}
+
+			Message::Run => {
+				let mut active = &mut self.tabs[self.active_tab];
+				let emulator = active.emulator.as_mut().unwrap();
+
+				emulator.step();
+			}
+
+			Message::Step => {
+				let mut active = &mut self.tabs[self.active_tab];
+
+				let emulator = active.emulator.as_mut().unwrap();
+				emulator.step();
+			}
+
+			Message::SwitchTab(i) => self.active_tab = i,
+			Message::EditorAction(action) => {
+				let active_editor = &mut self.tabs[self.active_tab].content;
+				active_editor.perform(action);
+			}
+		}
 	}
 
 	pub fn toolbar(&self) -> iced::Element<Message> {
 		row![
 			row![
-				button("New"),
-				button("Open")
-			],
-			row![
-				button("Assemble"),
-				button("Run"),
-				button("Step")
+				button("New").on_press(Message::New),
+				button("Open").on_press(Message::Open),
+				button("Save").on_press(Message::Save)
 			]
-		].into()
+			.spacing(2),
+			row![
+				button("Assemble").on_press(Message::Assemble),
+				button("Run").on_press_maybe(if self.tabs[self.active_tab].emulator.is_some() {
+					Some(Message::Run)
+				} else {
+					None
+				}),
+				button("Step").on_press_maybe(if self.tabs[self.active_tab].emulator.is_some() {
+					Some(Message::Step)
+				} else {
+					None
+				}),
+			]
+			.spacing(2)
+		]
+		.spacing(4)
+		.align_y(Vertical::Center)
+		.height(Length::FillPortion(5))
+		.into()
 	}
 
 	pub fn editor_context_bar(&self) -> iced::Element<Message> {
-		row![
-			button("Edit"),
-			button("Execute")
-		].into()
+		row![button(text("Edit").size(12)), button(text("Execute").size(12))]
+			.height(Length::FillPortion(4))
+			.into()
 	}
 
 	pub fn editor_tabs(&self) -> iced::Element<Message> {
-		row![
-			button("tab1"),
-			button("tab2"),
-		].into()
+		row(self.tabs.iter().enumerate().map(|(i, tab)| {
+			let is_active = self.active_tab == i;
+
+			button(text(&tab.name).size(12))
+				.on_press_maybe(if is_active { None } else { Some(Message::SwitchTab(i)) })
+				.into()
+		}))
+		.height(Length::FillPortion(5))
+		.into()
 	}
 
 	pub fn editor_text_area(&self) -> iced::Element<Message> {
-		text_editor(&self.tabs[self.active_tab].content).into()
+		text_editor(&self.tabs[self.active_tab].content)
+			.on_action(Message::EditorAction)
+			.height(Length::FillPortion(95))
+			.into()
 	}
 
 	pub fn editor_main(&self) -> iced::Element<Message> {
-		column![
-			self.editor_tabs(),
-			self.editor_text_area()
-		].height(Length::FillPortion(2)).into()
+		column![self.editor_tabs(), self.editor_text_area()]
+			.height(Length::FillPortion(96))
+			.into()
 	}
 
 	pub fn editor(&self) -> iced::Element<Message> {
-		column![
-			self.editor_context_bar(),
-			self.editor_main()
-		].into()
+		column![self.editor_context_bar(), self.editor_main()].into()
 	}
 
 	pub fn bottom_left_panel(&self) -> iced::Element<Message> {
-		column![
-			"Console here..."
-		].into()
+		column!["Console here..."].into()
 	}
 
 	pub fn left_panel(&self) -> iced::Element<Message> {
-		column![
-			self.editor(),
-			self.bottom_left_panel()
-		].into()
+		column![self.editor(), self.bottom_left_panel()]
+			.width(Length::FillPortion(80))
+			.into()
+	}
+
+	pub fn registers_view(&self) -> iced::Element<Message> {
+		let active = &self.tabs[self.active_tab];
+
+		let main = if let Some(emulator) = &active.emulator {
+			column(
+				emulator
+					.registers
+					.iter()
+					.enumerate()
+					.map(|(i, reg)| row![text(format!("x{}:", i)), text(reg.to_string())].into()),
+			)
+		} else {
+			column!["Registers will be shown here after assembling"]
+		};
+
+		main.height(Length::FillPortion(50)).into()
+	}
+
+	pub fn memory_view(&self) -> iced::Element<Message> {
+		column!["Memory here..."].height(Length::FillPortion(50)).into()
 	}
 
 	pub fn right_panel(&self) -> iced::Element<Message> {
-		column![
-			"Registers here...",
-			"Memory here..."
-		].into()
+		column![self.registers_view(), self.memory_view()]
+			.padding(4)
+			.width(Length::FillPortion(20))
+			.into()
 	}
 
 	pub fn body(&self) -> iced::Element<Message> {
-		row![
-			self.left_panel(),
-			self.right_panel()
-		].into()
+		row![self.left_panel(), self.right_panel()]
+			.height(Length::FillPortion(95))
+			.into()
 	}
 
 	pub fn view(&self) -> iced::Element<Message> {
-		column![
-			self.toolbar(),
-			self.body()
-		].into()
+		column![self.toolbar(), self.body()].padding(5).into()
 	}
 }
 

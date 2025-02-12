@@ -54,12 +54,13 @@ fn test_assemble_label() {
 	];
 
 	let bytes = assemble(&nodes).unwrap();
+
 	assert_eq!(
 		bytes,
 		[
 			dasm::tier::raw::rv32::addi(0, 0, 0).to_le_bytes(),
 			dasm::tier::raw::rv32::addi(0, 0, 0).to_le_bytes(),
-			dasm::tier::raw::rv32::beq(0, 0, 2).to_le_bytes()
+			dasm::tier::raw::rv32::beq(0, 0, -2).to_le_bytes()
 		]
 		.concat()
 	);

@@ -95,28 +95,28 @@ pub fn assemble<'a>(nodes: &'a [Node<'a>]) -> Result<Vec<u8>, AssemblyError<'a>>
 			| Node::Bltu { label, .. }
 			| Node::Jal { label, .. }
 			| Node::Jalr { label, .. } => {
-				// TODO: Not quite right, also something needs to be done in dasm.
+				// TODO: Not quite right, what if there's a data section?
 				let current = (text.len() / 4) as i32;
 				let absolute = *labels.get(label).ok_or(AssemblyError::MissingLabel(*label))? as i32;
-				let offset = current - absolute;
+				let offset = absolute - current;
 
 				let instr = match node {
-					Node::Bne { rs1, rs2, .. } => dasm::tier::raw::rv32::bne(*rs1, *rs2, offset as _),
-					Node::Bnez { rs1, .. } => dasm::tier::raw::rv32::bne(*rs1, 0, offset as _),
+					Node::Bne { rs1, rs2, .. } => dasm::tier::raw::rv32::bne(*rs1, *rs2, offset),
+					Node::Bnez { rs1, .. } => dasm::tier::raw::rv32::bne(*rs1, 0, offset),
 
-					Node::Bgez { rs1, .. } => dasm::tier::raw::rv32::bge(*rs1, 0, offset as _),
-					Node::Bgeu { rs1, rs2, .. } => dasm::tier::raw::rv32::bgeu(*rs1, *rs2, offset as _),
-					Node::Bge { rs1, rs2, .. } => dasm::tier::raw::rv32::bge(*rs1, *rs2, offset as _),
+					Node::Bgez { rs1, .. } => dasm::tier::raw::rv32::bge(*rs1, 0, offset),
+					Node::Bgeu { rs1, rs2, .. } => dasm::tier::raw::rv32::bgeu(*rs1, *rs2, offset),
+					Node::Bge { rs1, rs2, .. } => dasm::tier::raw::rv32::bge(*rs1, *rs2, offset),
 
-					Node::Beqz { rs1, .. } => dasm::tier::raw::rv32::beq(*rs1, 0, offset as _),
-					Node::Beq { rs1, rs2, .. } => dasm::tier::raw::rv32::beq(*rs1, *rs2, offset as _),
+					Node::Beqz { rs1, .. } => dasm::tier::raw::rv32::beq(*rs1, 0, offset),
+					Node::Beq { rs1, rs2, .. } => dasm::tier::raw::rv32::beq(*rs1, *rs2, offset),
 
-					Node::Blt { rs1, rs2, .. } => dasm::tier::raw::rv32::blt(*rs1, *rs2, offset as _),
-					Node::Bltz { rs1, .. } => dasm::tier::raw::rv32::blt(*rs1, 0, offset as _),
-					Node::Bltu { rs1, rs2, .. } => dasm::tier::raw::rv32::bltu(*rs1, *rs2, offset as _),
+					Node::Blt { rs1, rs2, .. } => dasm::tier::raw::rv32::blt(*rs1, *rs2, offset),
+					Node::Bltz { rs1, .. } => dasm::tier::raw::rv32::blt(*rs1, 0, offset),
+					Node::Bltu { rs1, rs2, .. } => dasm::tier::raw::rv32::bltu(*rs1, *rs2, offset),
 
-					Node::Jal { rd, .. } => dasm::tier::raw::rv32::jal(*rd, offset as _),
-					Node::Jalr { rd, rs1, .. } => dasm::tier::raw::rv32::jalr(*rd, *rs1, offset as _),
+					Node::Jal { rd, .. } => dasm::tier::raw::rv32::jal(*rd, offset),
+					Node::Jalr { rd, rs1, .. } => dasm::tier::raw::rv32::jalr(*rd, *rs1, offset),
 
 					_ => unreachable!(),
 				};
@@ -124,13 +124,13 @@ pub fn assemble<'a>(nodes: &'a [Node<'a>]) -> Result<Vec<u8>, AssemblyError<'a>>
 				text.extend(instr.to_le_bytes());
 			}
 
-			Node::Lb { rd, rs1, imm } => text.extend(dasm::tier::raw::rv32::lb(*rd, *rs1, *imm as _).to_le_bytes()),
-			Node::Lh { rd, rs1, imm } => text.extend(dasm::tier::raw::rv32::lh(*rd, *rs1, *imm as _).to_le_bytes()),
-			Node::Lw { rd, rs1, imm } => text.extend(dasm::tier::raw::rv32::lw(*rd, *rs1, *imm as _).to_le_bytes()),
+			Node::Lb { rd, rs1, imm } => text.extend(dasm::tier::raw::rv32::lb(*rd, *rs1, *imm).to_le_bytes()),
+			Node::Lh { rd, rs1, imm } => text.extend(dasm::tier::raw::rv32::lh(*rd, *rs1, *imm).to_le_bytes()),
+			Node::Lw { rd, rs1, imm } => text.extend(dasm::tier::raw::rv32::lw(*rd, *rs1, *imm).to_le_bytes()),
 
-			Node::Sb { rs1, rs2, imm } => text.extend(dasm::tier::raw::rv32::sb(*rs1, *rs2, *imm as _).to_le_bytes()),
-			Node::Sh { rs1, rs2, imm } => text.extend(dasm::tier::raw::rv32::sh(*rs1, *rs2, *imm as _).to_le_bytes()),
-			Node::Sw { rs1, rs2, imm } => text.extend(dasm::tier::raw::rv32::sw(*rs1, *rs2, *imm as _).to_le_bytes()),
+			Node::Sb { rs1, rs2, imm } => text.extend(dasm::tier::raw::rv32::sb(*rs1, *rs2, *imm).to_le_bytes()),
+			Node::Sh { rs1, rs2, imm } => text.extend(dasm::tier::raw::rv32::sh(*rs1, *rs2, *imm).to_le_bytes()),
+			Node::Sw { rs1, rs2, imm } => text.extend(dasm::tier::raw::rv32::sw(*rs1, *rs2, *imm).to_le_bytes()),
 
 			// Pseudo instructions
 			Node::Li { reg, imm } => {

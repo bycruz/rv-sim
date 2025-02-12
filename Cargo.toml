@@ -1,8 +1,5 @@
 [workspace]
-members = [
-    "rv-sim",
-    "rv-sim-ui",
-]
+members = ["rv-sim", "rv-sim-ui", "rv-sim-asm"]
 
 resolver = "3"
 

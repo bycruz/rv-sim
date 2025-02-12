@@ -1,7 +1,7 @@
-enum AssemblyError {
+pub mod assembler;
+pub mod parser;
+pub mod tokenizer;
 
-}
-
-pub fn assemble(src: &str) -> Result<Vec<u8>, AssemblyError> {
-    Ok(vec![])
-}
+// .text
+// .data
+// .asciz 5

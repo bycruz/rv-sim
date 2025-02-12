@@ -1,7 +1,7 @@
 use iced::{
 	Length,
 	alignment::Vertical,
-	widget::{button, column, row, text, text_editor},
+	widget::{button, column, horizontal_space, row, text, text_editor},
 };
 
 #[derive(Default)]
@@ -220,7 +220,7 @@ impl App {
 					.registers
 					.iter()
 					.enumerate()
-					.map(|(i, reg)| row![text(format!("x{}:", i)), text(reg.to_string())].into()),
+					.map(|(i, reg)| row![text(format!("x{i}")), horizontal_space(), text(reg.to_string())].into()),
 			)
 		} else {
 			column!["Registers will be shown here after assembling"]

@@ -7,5 +7,5 @@ edition = "2024"
 rv-sim = { path = "../rv-sim" }
 rv-sim-asm = { path = "../rv-sim-asm" }
 dasm = { workspace = true }
-iced = "0.13.1"
+iced = { version = "0.13.1", features = ["highlighter"] }
 rfd = "0.15.2"

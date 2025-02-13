@@ -1,7 +1,7 @@
 use iced::{
 	Length,
 	alignment::Vertical,
-	widget::{button, column, horizontal_space, row, text, text_editor},
+	widget::{button, column, row, text, text_editor},
 };
 
 #[derive(Default)]
@@ -13,28 +13,32 @@ struct Tab {
 }
 
 struct App {
+	current_page: Page,
 	tabs: Vec<Tab>,
 	active_tab: usize,
+	console_content: iced::widget::text_editor::Content,
 }
 
 impl Default for App {
 	fn default() -> Self {
 		Self {
+			current_page: Page::Editor,
 			tabs: vec![
 				Tab {
 					name: "main.asm".to_string(),
 					path: None,
-					content: iced::widget::text_editor::Content::with_text("Hello, 1!"),
+					content: iced::widget::text_editor::Content::with_text("// File 1"),
 					emulator: None,
 				},
 				Tab {
 					name: "main2.asm".to_string(),
 					path: None,
-					content: iced::widget::text_editor::Content::with_text("Hello, 2!"),
+					content: iced::widget::text_editor::Content::with_text("// File 2"),
 					emulator: None,
 				},
 			],
 			active_tab: 0,
+			console_content: iced::widget::text_editor::Content::new(),
 		}
 	}
 }
@@ -51,14 +55,33 @@ enum Message {
 
 	SwitchTab(usize),
 	EditorAction(iced::widget::text_editor::Action),
+	ConsoleAction(iced::widget::text_editor::Action),
+
+	SwitchPage(Page),
+}
+
+#[derive(Debug, Clone)]
+enum Page {
+	Editor,
+	Execute,
 }
 
 impl App {
+	pub fn write_to_console(&mut self, text: String) {
+		self.console_content = iced::widget::text_editor::Content::with_text(&text);
+	}
+
+	pub fn append_to_console(&mut self, text: String) {
+		let mut current = self.console_content.text();
+		current.push_str(&text);
+		self.write_to_console(current);
+	}
+
 	pub fn update(&mut self, message: Message) {
 		match message {
 			Message::New => {
 				self.tabs.push(Tab {
-					name: "new.asm".to_string(),
+					name: format!("new_{}.asm", self.tabs.len() + 1),
 					path: None,
 					content: iced::widget::text_editor::Content::with_text(""),
 					emulator: None,
@@ -84,7 +107,7 @@ impl App {
 			}
 
 			Message::Save => {
-				let mut active = &mut self.tabs[self.active_tab];
+				let active = &mut self.tabs[self.active_tab];
 
 				if let Some(path) = &active.path {
 					std::fs::write(path, active.content.text()).unwrap();
@@ -102,37 +125,55 @@ impl App {
 			}
 
 			Message::Assemble => {
-				let mut active = &mut self.tabs[self.active_tab];
+				let active = &mut self.tabs[self.active_tab];
 				let asm = active.content.text();
 
-				let tokens = rv_sim_asm::tokenizer::tokenize(asm.as_bytes()).unwrap();
-				let ast = rv_sim_asm::parser::parse(tokens).unwrap();
-				let bytes = rv_sim_asm::assembler::assemble(&ast).unwrap();
-
-				let mut emulator = rv_sim::Emulator::new();
-				println!("{:?}", bytes);
-				emulator.memory = bytes;
-				active.emulator = Some(emulator);
+				match rv_sim_asm::tokenizer::tokenize(asm.as_bytes()) {
+					Ok(tokens) => match rv_sim_asm::parser::parse(tokens) {
+						Ok(ast) => match rv_sim_asm::assembler::assemble(&ast) {
+							Ok(bytes) => {
+								let mut emulator = rv_sim::Emulator::new();
+								emulator.memory = bytes;
+								active.emulator = Some(emulator);
+							}
+							Err(e) => self.append_to_console(format!("Error: {e}\n")),
+						},
+						Err(e) => self.append_to_console(format!("Error: {e}\n")),
+					},
+					Err(e) => self.append_to_console(format!("Error: {e}\n")),
+				}
 			}
 
 			Message::Run => {
-				let mut active = &mut self.tabs[self.active_tab];
-				let emulator = active.emulator.as_mut().unwrap();
+				let active = &mut self.tabs[self.active_tab];
 
+				let emulator = active.emulator.as_mut().unwrap();
 				emulator.step();
 			}
 
 			Message::Step => {
-				let mut active = &mut self.tabs[self.active_tab];
+				let active = &mut self.tabs[self.active_tab];
 
 				let emulator = active.emulator.as_mut().unwrap();
 				emulator.step();
 			}
 
-			Message::SwitchTab(i) => self.active_tab = i,
+			Message::SwitchTab(i) => {
+				self.active_tab = i;
+			}
+
 			Message::EditorAction(action) => {
 				let active_editor = &mut self.tabs[self.active_tab].content;
 				active_editor.perform(action);
+			}
+
+			Message::ConsoleAction(action) => match action {
+				iced::widget::text_editor::Action::Edit(_) => (),
+				_ => self.console_content.perform(action),
+			},
+
+			Message::SwitchPage(to) => {
+				self.current_page = to;
 			}
 		}
 	}
@@ -166,17 +207,19 @@ impl App {
 		.into()
 	}
 
-	pub fn editor_context_bar(&self) -> iced::Element<Message> {
-		row![button(text("Edit").size(12)), button(text("Execute").size(12))]
-			.height(Length::FillPortion(4))
-			.into()
+	pub fn context_bar(&self) -> iced::Element<Message> {
+		row([("Edit", Page::Editor), ("Execute", Page::Execute)]
+			.into_iter()
+			.map(|(name, page)| button(text(name).size(10)).on_press(Message::SwitchPage(page)).into()))
+		.height(Length::FillPortion(4))
+		.into()
 	}
 
 	pub fn editor_tabs(&self) -> iced::Element<Message> {
 		row(self.tabs.iter().enumerate().map(|(i, tab)| {
 			let is_active = self.active_tab == i;
 
-			button(text(&tab.name).size(12))
+			button(text(&tab.name).size(10))
 				.on_press_maybe(if is_active { None } else { Some(Message::SwitchTab(i)) })
 				.into()
 		}))
@@ -188,25 +231,42 @@ impl App {
 		text_editor(&self.tabs[self.active_tab].content)
 			.on_action(Message::EditorAction)
 			.height(Length::FillPortion(95))
-			.into()
-	}
-
-	pub fn editor_main(&self) -> iced::Element<Message> {
-		column![self.editor_tabs(), self.editor_text_area()]
-			.height(Length::FillPortion(96))
+			.highlight("javascript", iced::highlighter::Theme::Base16Mocha)
+			.font(iced::Font::MONOSPACE)
+			.padding(2)
 			.into()
 	}
 
 	pub fn editor(&self) -> iced::Element<Message> {
-		column![self.editor_context_bar(), self.editor_main()].into()
+		column![self.editor_tabs(), self.editor_text_area()]
+			.width(Length::Fill)
+			.height(Length::FillPortion(96))
+			.into()
+	}
+
+	pub fn execute(&self) -> iced::Element<Message> {
+		column!["TODO: Execute page"]
+			.width(Length::Fill)
+			.height(Length::FillPortion(96))
+			.into()
 	}
 
 	pub fn bottom_left_panel(&self) -> iced::Element<Message> {
-		column!["Console here..."].into()
+		text_editor(&self.console_content)
+			.height(Length::FillPortion(30))
+			.padding(2)
+			.on_action(Message::ConsoleAction)
+			.into()
 	}
 
 	pub fn left_panel(&self) -> iced::Element<Message> {
-		column![self.editor(), self.bottom_left_panel()]
+		let page = match self.current_page {
+			Page::Editor => self.editor(),
+			Page::Execute => self.execute(),
+		};
+
+		column![self.context_bar(), page, self.bottom_left_panel()]
+			.spacing(4)
 			.width(Length::FillPortion(80))
 			.into()
 	}
@@ -214,29 +274,27 @@ impl App {
 	pub fn registers_view(&self) -> iced::Element<Message> {
 		let active = &self.tabs[self.active_tab];
 
-		let main = if let Some(emulator) = &active.emulator {
-			column(
-				emulator
-					.registers
-					.iter()
-					.enumerate()
-					.map(|(i, reg)| row![text(format!("x{i}")), horizontal_space(), text(reg.to_string())].into()),
-			)
-		} else {
-			column!["Registers will be shown here after assembling"]
-		};
+		let registers = active
+			.emulator
+			.as_ref()
+			.map(|emu| emu.registers.iter().map(|reg| reg.to_string()).collect::<Vec<_>>())
+			.unwrap_or_default();
 
-		main.height(Length::FillPortion(50)).into()
-	}
-
-	pub fn memory_view(&self) -> iced::Element<Message> {
-		column!["Memory here..."].height(Length::FillPortion(50)).into()
+		column(registers.into_iter().enumerate().map(|(i, reg)| {
+			row![
+				text(format!("x{}", i)),
+				text(reg).width(Length::Fill).align_x(iced::Alignment::End),
+			]
+			.into()
+		}))
+		.into()
 	}
 
 	pub fn right_panel(&self) -> iced::Element<Message> {
-		column![self.registers_view(), self.memory_view()]
+		column![self.registers_view()]
 			.padding(4)
 			.width(Length::FillPortion(20))
+			.height(Length::Fill)
 			.into()
 	}
 

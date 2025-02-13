@@ -148,7 +148,7 @@ impl App {
 				let active = &mut self.tabs[self.active_tab];
 
 				let emulator = active.emulator.as_mut().unwrap();
-				emulator.step();
+				emulator.run();
 			}
 
 			Message::Step => {
@@ -277,7 +277,7 @@ impl App {
 		let registers = active
 			.emulator
 			.as_ref()
-			.map(|emu| emu.registers.iter().map(|reg| reg.to_string()).collect::<Vec<_>>())
+			.map(|emu| emu.registers().iter().map(|reg| reg.to_string()).collect::<Vec<_>>())
 			.unwrap_or_default();
 
 		column(registers.into_iter().enumerate().map(|(i, reg)| {
@@ -329,7 +329,7 @@ fn main() {
 	emu.step();
 	emu.step();
 
-	println!("{}", emu.registers[t0 as usize]);
+	println!("{}", emu.read_register(t0));
 
 	iced::run("rv-sim", App::update, App::view).unwrap();
 }

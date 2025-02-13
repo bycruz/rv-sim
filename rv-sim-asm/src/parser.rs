@@ -500,6 +500,8 @@ pub fn parse(tokens: Vec<Token>) -> Result<Vec<Node>, ParseError> {
 					Node::Jalr { rd, rs1, label }
 				}
 
+				b"nop" => Node::Addi { rd: 0, rs1: 0, imm: 0 },
+
 				_ => return Err(ParseError::UnknownInstruction(id)),
 			};
 

@@ -140,48 +140,48 @@ pub fn parse(tokens: Vec<Token>) -> Result<Vec<Node>, ParseError> {
 	let mut ptr = 0;
 	let mut out = vec![];
 
-	let ident = |ptr: &mut usize| match &tokens[*ptr] {
-		Token::Ident(i) => {
+	let ident = |ptr: &mut usize| match tokens.get(*ptr) {
+		Some(Token::Ident(i)) => {
 			*ptr += 1;
 			Some(*i)
 		}
 		_ => None,
 	};
 
-	let number = |ptr: &mut usize| match &tokens[*ptr] {
-		Token::Number(n) => {
+	let number = |ptr: &mut usize| match tokens.get(*ptr) {
+		Some(Token::Number(n)) => {
 			*ptr += 1;
 			Some(*n)
 		}
 		_ => None,
 	};
 
-	let string = |ptr: &mut usize| match &tokens[*ptr] {
-		Token::String(s) => {
+	let string = |ptr: &mut usize| match tokens.get(*ptr) {
+		Some(Token::String(s)) => {
 			*ptr += 1;
 			Some(*s)
 		}
 		_ => None,
 	};
 
-	let directive = |ptr: &mut usize| match &tokens[*ptr] {
-		Token::Directive(d) => {
+	let directive = |ptr: &mut usize| match tokens.get(*ptr) {
+		Some(Token::Directive(d)) => {
 			*ptr += 1;
 			Some(*d)
 		}
 		_ => None,
 	};
 
-	let label = |ptr: &mut usize| match &tokens[*ptr] {
-		Token::Label(l) => {
+	let label = |ptr: &mut usize| match tokens.get(*ptr) {
+		Some(Token::Label(l)) => {
 			*ptr += 1;
 			Some(*l)
 		}
 		_ => None,
 	};
 
-	let register = |ptr: &mut usize| match &tokens[*ptr] {
-		Token::Ident(i) => {
+	let register = |ptr: &mut usize| match tokens.get(*ptr) {
+		Some(Token::Ident(i)) => {
 			if let Some((_, reg_num)) = REGISTERS.iter().find(|(name, _)| *name == *i) {
 				*ptr += 1;
 				Some(*reg_num)
@@ -192,8 +192,8 @@ pub fn parse(tokens: Vec<Token>) -> Result<Vec<Node>, ParseError> {
 		_ => None,
 	};
 
-	let comma = |ptr: &mut usize| match &tokens[*ptr] {
-		Token::Comma => {
+	let comma = |ptr: &mut usize| match &tokens.get(*ptr) {
+		Some(Token::Comma) => {
 			*ptr += 1;
 			Some(())
 		}

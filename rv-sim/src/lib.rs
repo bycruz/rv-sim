@@ -5,10 +5,10 @@ pub struct Emulator<T = i32> {
 	reversals: Vec<Action>,
 
 	pub registers: [T; 32],
-	pub memory: Vec<u8>
+	pub memory: Vec<u8>,
 }
 
-enum Instruction {
+pub enum Instruction {
 	// U Type
 	Lui { rd: u8, imm: i32 },
 	Auipc { rd: u8, imm: i32 },
@@ -273,7 +273,7 @@ impl Emulator {
 					self.memory[addr as usize + 2],
 					self.memory[addr as usize + 3],
 				]),
-				addr
+				addr,
 			},
 
 			_ => Action::Nothing,
@@ -291,7 +291,8 @@ impl Emulator {
 			}
 
 			Action::WriteUpperToReg { rd, value } => {
-				self.registers[rd as usize] = ((value as u32 & 0xfffff000) | (self.registers[rd as usize] as u32 & 0x00000fff)) as i32;
+				self.registers[rd as usize] =
+					((value as u32 & 0xfffff000) | (self.registers[rd as usize] as u32 & 0x00000fff)) as i32;
 				Action::Nothing
 			}
 
@@ -331,7 +332,9 @@ impl Emulator {
 		self.reversals.push(self.prepare_undo(action));
 
 		match action {
-			Action::WriteToReg { .. } => { self.act_upon(action); },
+			Action::WriteToReg { .. } => {
+				self.act_upon(action);
+			}
 			Action::Nothing => (),
 			_ => unreachable!(),
 		}

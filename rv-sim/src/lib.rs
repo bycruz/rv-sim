@@ -484,7 +484,7 @@ impl Emulator {
 		self.reversals.push(self.prepare_undo(&action));
 
 		match action {
-			Action::WriteToReg { .. } => {
+			Action::WriteToReg { .. } | Action::WriteUpperToReg { .. } => {
 				self.act_upon(action);
 			}
 

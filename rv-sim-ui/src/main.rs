@@ -1,7 +1,7 @@
 use iced::{
-	Length,
+	Color, Length, Padding,
 	alignment::Vertical,
-	widget::{button, column, row, text, text_editor},
+	widget::{button, column, container, horizontal_rule, row, text, text_editor},
 };
 
 #[derive(Default)]
@@ -55,7 +55,7 @@ enum Message {
 	SwitchPage(Page),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum Page {
 	Editor,
 	Execute,
@@ -205,39 +205,53 @@ impl App {
 	}
 
 	pub fn toolbar(&self) -> iced::Element<Message> {
-		row![
+		container(
 			row![
-				button("New").on_press(Message::New),
-				button("Open").on_press(Message::Open),
-				button("Save").on_press(Message::Save)
+				row![
+					button("New").on_press(Message::New),
+					button("Open").on_press(Message::Open),
+					button("Save").on_press(Message::Save)
+				]
+				.spacing(2),
+				row![
+					button("Assemble").on_press(Message::Assemble),
+					button("Run").on_press_maybe(if self.tabs[self.active_tab].emulator.is_some() {
+						Some(Message::Run)
+					} else {
+						None
+					}),
+					button("Step").on_press_maybe(if self.tabs[self.active_tab].emulator.is_some() {
+						Some(Message::Step)
+					} else {
+						None
+					}),
+				]
+				.spacing(2)
 			]
-			.spacing(2),
-			row![
-				button("Assemble").on_press(Message::Assemble),
-				button("Run").on_press_maybe(if self.tabs[self.active_tab].emulator.is_some() {
-					Some(Message::Run)
-				} else {
-					None
-				}),
-				button("Step").on_press_maybe(if self.tabs[self.active_tab].emulator.is_some() {
-					Some(Message::Step)
-				} else {
-					None
-				}),
-			]
-			.spacing(2)
-		]
-		.spacing(4)
-		.align_y(Vertical::Center)
-		.height(Length::FillPortion(5))
+			.spacing(8)
+			.align_y(Vertical::Center),
+		)
+		.padding(6)
+		.width(Length::Fill)
+		.height(Length::FillPortion(6))
 		.into()
 	}
 
 	pub fn context_bar(&self) -> iced::Element<Message> {
-		row([("Edit", Page::Editor), ("Execute", Page::Execute)]
-			.into_iter()
-			.map(|(name, page)| button(text(name).size(10)).on_press(Message::SwitchPage(page)).into()))
-		.height(Length::FillPortion(4))
+		column![
+			row([("Edit", Page::Editor), ("Execute", Page::Execute)]
+				.into_iter()
+				.map(|(name, page)| button(text(name).size(10))
+					.on_press_maybe(if self.current_page == page {
+						None
+					} else {
+						Some(Message::SwitchPage(page))
+					})
+					.into()))
+			.clip(true),
+			horizontal_rule(5)
+		]
+		.spacing(0)
 		.into()
 	}
 
@@ -247,9 +261,9 @@ impl App {
 
 			button(text(&tab.name).size(10))
 				.on_press_maybe(if is_active { None } else { Some(Message::SwitchTab(i)) })
+				.padding(Padding::default().left(6).right(6).top(2).bottom(2))
 				.into()
 		}))
-		.height(Length::FillPortion(5))
 		.into()
 	}
 
@@ -259,7 +273,6 @@ impl App {
 			.height(Length::FillPortion(95))
 			.highlight("javascript", iced::highlighter::Theme::Base16Mocha)
 			.font(iced::Font::MONOSPACE)
-			.padding(2)
 			.placeholder("// Some assembly code")
 			.into()
 	}
@@ -267,7 +280,7 @@ impl App {
 	pub fn editor(&self) -> iced::Element<Message> {
 		column![self.editor_tabs(), self.editor_text_area()]
 			.width(Length::Fill)
-			.height(Length::FillPortion(96))
+			.height(Length::FillPortion(80))
 			.into()
 	}
 
@@ -305,7 +318,7 @@ impl App {
 
 	pub fn bottom_left_panel(&self) -> iced::Element<Message> {
 		column![self.console_toolbar(), self.console()]
-			.height(Length::FillPortion(25))
+			.height(Length::FillPortion(16))
 			.into()
 	}
 
@@ -337,13 +350,28 @@ impl App {
 			registers.push(("PC".to_string(), emu.pc() as i32));
 		}
 
-		column(registers.into_iter().map(|(name, val)| {
-			row![
-				text(name).size(13),
-				text(val).width(Length::Fill).size(13).align_x(iced::Alignment::End),
-			]
-			.into()
-		}))
+		let reg_size = 14;
+		let reg_count = 33;
+		let padding = 3;
+
+		container(
+			column(registers.into_iter().map(|(name, val)| {
+				row![
+					text(name).size(13),
+					text(val).width(Length::Fill).size(13).align_x(iced::Alignment::End),
+				]
+				.height(reg_size)
+				.into()
+			}))
+			.padding(padding),
+		)
+		.width(Length::Fill)
+		.height(reg_size * reg_count + padding * 2)
+		.style(|_| {
+			iced::widget::container::Style::default()
+				.border(iced::border::color(Color::WHITE).rounded(2).width(1))
+				.color(Color::WHITE)
+		})
 		.into()
 	}
 
@@ -358,11 +386,13 @@ impl App {
 	pub fn body(&self) -> iced::Element<Message> {
 		row![self.left_panel(), self.right_panel()]
 			.height(Length::FillPortion(95))
+			.padding(Padding::default().left(5).right(5).bottom(5))
+			.spacing(8)
 			.into()
 	}
 
 	pub fn view(&self) -> iced::Element<Message> {
-		column![self.toolbar(), self.body()].padding(5).into()
+		container(column![self.toolbar(), self.body()]).into()
 	}
 }
 

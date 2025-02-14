@@ -404,8 +404,9 @@ impl App {
 
 	pub fn console(&self) -> iced::Element<Message> {
 		text_editor(&self.console_content)
-			.height(Length::FillPortion(90))
-			.padding(2)
+			.height(Length::FillPortion(88))
+			.font(iced::Font::MONOSPACE)
+			.padding(4)
 			.on_action(Message::ConsoleAction)
 			.into()
 	}
@@ -423,7 +424,7 @@ impl App {
 		]
 		.spacing(4)
 		.align_y(Vertical::Center)
-		.height(Length::FillPortion(10))
+		.height(Length::FillPortion(12))
 		.into()
 	}
 
@@ -478,11 +479,7 @@ impl App {
 		)
 		.width(Length::Fill)
 		.height(reg_size * reg_count + padding * 2)
-		.style(|_| {
-			iced::widget::container::Style::default()
-				.border(iced::border::color(Color::WHITE).rounded(2).width(1))
-				.color(Color::WHITE)
-		})
+		.style(|_| iced::widget::container::Style::default().border(iced::border::rounded(2).width(1)))
 		.into()
 	}
 

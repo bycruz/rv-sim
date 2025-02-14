@@ -36,9 +36,31 @@ macro_rules! i12 {
 	}};
 }
 
+fn align_to_4(data: &mut Vec<u8>) {
+	while data.len() % 4 != 0 {
+		data.push(0);
+	}
+}
+
 pub fn assemble<'a>(nodes: &'a [Node<'a>]) -> Result<Vec<u8>, AssemblyError<'a>> {
-	let mut text: Vec<u8> = vec![];
-	let mut data: Vec<u8> = vec![];
+	let mut mem = vec![0; 0x10000];
+
+	// let mut text = &mut mem[0..0x1000];
+	// let mut data = &mut mem[0x1000..];
+	let mut text = vec![];
+	let mut data = vec![];
+
+	use std::io::Write;
+
+	let (t, d) = mem.split_at_mut(0x1000);
+
+	let mut text_cursor = std::io::Cursor::new(&mut mem[..0x1000]);
+	text_cursor.set_position(0);
+
+	let mut data_cursor = std::io::Cursor::new(&mut mem[0x1000..]);
+	data_cursor.set_position(0x1000);
+
+	text_cursor.write(b"hello");
 
 	let mut section = Section::Text;
 
@@ -61,19 +83,34 @@ pub fn assemble<'a>(nodes: &'a [Node<'a>]) -> Result<Vec<u8>, AssemblyError<'a>>
 			}
 
 			Node::Asciz(_) if section == Section::Text => return Err(AssemblyError::NoAscizInText),
-			Node::Asciz(s) => data.extend(*s),
+			Node::Asciz(s) => {
+				data.extend(*s);
+				align_to_4(&mut data);
+			}
 
 			Node::Ascii(_) if section == Section::Text => return Err(AssemblyError::NoAsciiInText),
-			Node::Ascii(s) => data.extend(*s),
+			Node::Ascii(s) => {
+				data.extend(*s);
+				align_to_4(&mut data);
+			}
 
 			Node::Byte(_) if section == Section::Text => return Err(AssemblyError::NoByteInText),
-			Node::Byte(b) => data.extend(b),
+			Node::Byte(b) => {
+				data.extend(b);
+				align_to_4(&mut data);
+			}
 
 			Node::Half(_) if section == Section::Text => return Err(AssemblyError::NoHalfInText),
-			Node::Half(h) => data.extend(h.iter().flat_map(|x| x.to_le_bytes())),
+			Node::Half(h) => {
+				data.extend(h.iter().flat_map(|x| x.to_le_bytes()));
+				align_to_4(&mut data);
+			}
 
 			Node::Word(_) if section == Section::Text => return Err(AssemblyError::NoWordInText),
-			Node::Word(w) => data.extend(w.iter().flat_map(|x| x.to_le_bytes())),
+			Node::Word(w) => {
+				data.extend(w.iter().flat_map(|x| x.to_le_bytes()));
+				align_to_4(&mut data);
+			}
 
 			Node::Addi { rd, rs1, imm } => text.extend(dasm::tier::raw::rv32::addi(*rd, *rs1, *imm as _).to_le_bytes()),
 			Node::Add { rd, rs1, rs2 } => text.extend(dasm::tier::raw::rv32::add(*rd, *rs1, *rs2).to_le_bytes()),
@@ -111,7 +148,9 @@ pub fn assemble<'a>(nodes: &'a [Node<'a>]) -> Result<Vec<u8>, AssemblyError<'a>>
 			| Node::Jalr { label, .. }
 			| Node::La { label, .. } => {
 				// TODO: Not quite right, what if there's a data section?
-				let current = (text.len() / 4) as i32;
+				let section = if section == Section::Text { &text } else { &data };
+
+				let current = (section.len() / 4) as i32;
 				let absolute = *labels.get(label).ok_or(AssemblyError::MissingLabel(*label))? as i32;
 				let offset = (absolute - current - 1) * 2;
 

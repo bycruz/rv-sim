@@ -360,6 +360,17 @@ impl App {
 
 	pub fn editor_text_area(&self) -> iced::Element<Message> {
 		text_editor(&self.tabs[self.active_tab].content)
+			.key_binding(|evt| match &evt.key {
+				iced::keyboard::key::Key::Named(iced::keyboard::key::Named::Tab) => {
+					Some(iced::widget::text_editor::Binding::Sequence(vec![
+						iced::widget::text_editor::Binding::Insert(' '),
+						iced::widget::text_editor::Binding::Insert(' '),
+						iced::widget::text_editor::Binding::Insert(' '),
+						iced::widget::text_editor::Binding::Insert(' '),
+					]))
+				}
+				_ => iced::widget::text_editor::Binding::from_key_press(evt),
+			})
 			.on_action(Message::EditorAction)
 			.height(Length::FillPortion(95))
 			.highlight("javascript", iced::highlighter::Theme::Base16Mocha)

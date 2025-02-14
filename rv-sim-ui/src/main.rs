@@ -25,7 +25,7 @@ impl Default for App {
 		Self {
 			current_page: Page::Editor,
 			tabs: vec![Tab {
-				name: "main.asm".to_string(),
+				name: "main.s".to_string(),
 				..Default::default()
 			}],
 			active_tab: 0,
@@ -131,13 +131,13 @@ impl App {
 		match message {
 			Message::New => {
 				self.tabs.push(Tab {
-					name: format!("new_{}.asm", self.tabs.len() + 1),
+					name: format!("new_{}.s", self.tabs.len() + 1),
 					..Default::default()
 				});
 			}
 
 			Message::Open => {
-				let f = rfd::FileDialog::new().add_filter("Assembly", &["asm"]).pick_file();
+				let f = rfd::FileDialog::new().add_filter("Assembly", &["s", "asm"]).pick_file();
 
 				if let Some(p) = f {
 					let name = p.file_name().unwrap().to_str().unwrap().to_string();
@@ -162,7 +162,7 @@ impl App {
 				} else {
 					let f = rfd::FileDialog::new()
 						.set_file_name(&active.name)
-						.add_filter("Assembly", &["asm"])
+						.add_filter("Assembly", &["s", "asm"])
 						.save_file();
 
 					if let Some(p) = f {
@@ -186,7 +186,7 @@ impl App {
 
 				let f = rfd::FileDialog::new()
 					.set_file_name(&active.name)
-					.add_filter("Assembly", &["asm"])
+					.add_filter("Assembly", &["s", "asm"])
 					.save_file();
 
 				if let Some(p) = f {

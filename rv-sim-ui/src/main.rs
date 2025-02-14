@@ -8,6 +8,7 @@ use iced::{
 struct Tab {
 	name: String,
 	path: Option<std::path::PathBuf>,
+	save_hash: u64,
 	content: iced::widget::text_editor::Content,
 	emulator: Option<rv_sim::Emulator>,
 }
@@ -25,9 +26,7 @@ impl Default for App {
 			current_page: Page::Editor,
 			tabs: vec![Tab {
 				name: "main.asm".to_string(),
-				path: None,
-				content: iced::widget::text_editor::Content::new(),
-				emulator: None,
+				..Default::default()
 			}],
 			active_tab: 0,
 			console_content: iced::widget::text_editor::Content::new(),
@@ -40,6 +39,7 @@ enum Message {
 	New,
 	Open,
 	Save,
+	SaveAs,
 
 	Assemble,
 	Run,
@@ -132,9 +132,7 @@ impl App {
 			Message::New => {
 				self.tabs.push(Tab {
 					name: format!("new_{}.asm", self.tabs.len() + 1),
-					path: None,
-					content: iced::widget::text_editor::Content::with_text(""),
-					emulator: None,
+					..Default::default()
 				});
 			}
 
@@ -149,7 +147,7 @@ impl App {
 						name,
 						path: Some(p),
 						content: iced::widget::text_editor::Content::with_text(&content),
-						emulator: None,
+						..Default::default()
 					});
 
 					self.active_tab = self.tabs.len() - 1;
@@ -170,8 +168,40 @@ impl App {
 					if let Some(p) = f {
 						std::fs::write(&p, active.content.text()).unwrap();
 						active.path = Some(p);
+					} else {
+						return;
 					}
 				}
+
+				use std::hash::{Hash, Hasher};
+
+				let mut hasher = std::hash::DefaultHasher::new();
+				active.content.text().hash(&mut hasher);
+
+				active.save_hash = hasher.finish();
+			}
+
+			Message::SaveAs => {
+				let active = &mut self.tabs[self.active_tab];
+
+				let f = rfd::FileDialog::new()
+					.set_file_name(&active.name)
+					.add_filter("Assembly", &["asm"])
+					.save_file();
+
+				if let Some(p) = f {
+					std::fs::write(&p, active.content.text()).unwrap();
+					active.path = Some(p);
+				} else {
+					return;
+				}
+
+				use std::hash::{Hash, Hasher};
+
+				let mut hasher = std::hash::DefaultHasher::new();
+				active.content.text().hash(&mut hasher);
+
+				active.save_hash = hasher.finish();
 			}
 
 			Message::Assemble => {
@@ -257,7 +287,21 @@ impl App {
 				row![
 					button("New").on_press(Message::New),
 					button("Open").on_press(Message::Open),
-					button("Save").on_press(Message::Save)
+					button("Save").on_press_maybe({
+						use std::hash::{Hash, Hasher};
+
+						let active = &self.tabs[self.active_tab];
+						let mut hasher = std::hash::DefaultHasher::new();
+						active.content.text().hash(&mut hasher);
+						let current_hash = hasher.finish();
+
+						if active.save_hash == current_hash {
+							None
+						} else {
+							Some(Message::Save)
+						}
+					}),
+					button("Save As").on_press(Message::SaveAs),
 				]
 				.spacing(2),
 				row![

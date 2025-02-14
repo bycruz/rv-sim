@@ -21,7 +21,8 @@ pub enum Node<'a> {
 	Sw { rs1: u8, rs2: u8, imm: i32 },
 
 	// Arithmetic
-	Li { reg: u8, imm: i32 },
+	Li { rd: u8, imm: i32 },
+	La { rd: u8, label: &'a [u8] },
 	Add { rd: u8, rs1: u8, rs2: u8 },
 	Sub { rd: u8, rs1: u8, rs2: u8 },
 	Addi { rd: u8, rs1: u8, imm: i32 },
@@ -93,6 +94,12 @@ pub enum ParseError<'a> {
 
 	#[error("Expected identifier at {0}")]
 	ExpectedIdent(usize),
+
+	#[error("Expected left parenthesis at {0}")]
+	ExpectedLParen(usize),
+
+	#[error("Expected right parenthesis at {0}")]
+	ExpectedRParen(usize),
 
 	#[error("Data must fit in a byte at {0}")]
 	ExpectedByte(usize),
@@ -203,6 +210,22 @@ pub fn parse(tokens: Vec<Token>) -> Result<Vec<Node>, ParseError> {
 		_ => None,
 	};
 
+	let lparen = |ptr: &mut usize| match &tokens.get(*ptr) {
+		Some(Token::LParen) => {
+			*ptr += 1;
+			Some(())
+		}
+		_ => None,
+	};
+
+	let rparen = |ptr: &mut usize| match &tokens.get(*ptr) {
+		Some(Token::RParen) => {
+			*ptr += 1;
+			Some(())
+		}
+		_ => None,
+	};
+
 	let mut labels = vec![];
 
 	while ptr < len {
@@ -281,7 +304,7 @@ pub fn parse(tokens: Vec<Token>) -> Result<Vec<Node>, ParseError> {
 		if let Some(id) = ident(&mut ptr) {
 			let instr = match id {
 				b"li" => {
-					let Some(reg) = register(&mut ptr) else {
+					let Some(rd) = register(&mut ptr) else {
 						return Err(ParseError::ExpectedRegister(ptr));
 					};
 					let Some(_) = comma(&mut ptr) else {
@@ -291,7 +314,35 @@ pub fn parse(tokens: Vec<Token>) -> Result<Vec<Node>, ParseError> {
 						return Err(ParseError::ExpectedImmediate(ptr));
 					};
 
-					Node::Li { reg, imm: imm as _ }
+					Node::Li { rd, imm: imm as _ }
+				}
+
+				b"la" => {
+					let Some(rd) = register(&mut ptr) else {
+						return Err(ParseError::ExpectedRegister(ptr));
+					};
+					let Some(_) = comma(&mut ptr) else {
+						return Err(ParseError::ExpectedComma(ptr));
+					};
+					let Some(label) = ident(&mut ptr) else {
+						return Err(ParseError::ExpectedIdent(ptr));
+					};
+
+					Node::La { rd, label }
+				}
+
+				b"mv" => {
+					let Some(rd) = register(&mut ptr) else {
+						return Err(ParseError::ExpectedRegister(ptr));
+					};
+					let Some(_) = comma(&mut ptr) else {
+						return Err(ParseError::ExpectedComma(ptr));
+					};
+					let Some(rs1) = register(&mut ptr) else {
+						return Err(ParseError::ExpectedRegister(ptr));
+					};
+
+					Node::Add { rd, rs1, rs2: 0 }
 				}
 
 				#[rustfmt::skip]
@@ -328,14 +379,17 @@ pub fn parse(tokens: Vec<Token>) -> Result<Vec<Node>, ParseError> {
 					let Some(_) = comma(&mut ptr) else {
 						return Err(ParseError::ExpectedComma(ptr));
 					};
+					let Some(imm) = number(&mut ptr) else {
+						return Err(ParseError::ExpectedImmediate(ptr));
+					};
+					let Some(_) = lparen(&mut ptr) else {
+						return Err(ParseError::ExpectedLParen(ptr));
+					};
 					let Some(rs1) = register(&mut ptr) else {
 						return Err(ParseError::ExpectedRegister(ptr));
 					};
-					let Some(_) = comma(&mut ptr) else {
-						return Err(ParseError::ExpectedComma(ptr));
-					};
-					let Some(imm) = number(&mut ptr) else {
-						return Err(ParseError::ExpectedImmediate(ptr));
+					let Some(_) = rparen(&mut ptr) else {
+						return Err(ParseError::ExpectedRParen(ptr));
 					};
 
 					match id {

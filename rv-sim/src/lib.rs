@@ -785,7 +785,7 @@ impl Emulator {
 	}
 
 	pub fn step(&mut self) -> EmulatorResult<()> {
-		if self.pc >= self.memory.len() {
+		if self.pc + 4 > self.memory.len() {
 			return Err(EmulatorError::ProgramCounterOutOfBounds);
 		}
 

@@ -108,34 +108,45 @@ pub fn assemble<'a>(nodes: &'a [Node<'a>]) -> Result<Vec<u8>, AssemblyError<'a>>
 			| Node::Bltz { label, .. }
 			| Node::Bltu { label, .. }
 			| Node::Jal { label, .. }
-			| Node::Jalr { label, .. } => {
+			| Node::Jalr { label, .. }
+			| Node::La { label, .. } => {
 				// TODO: Not quite right, what if there's a data section?
 				let current = (text.len() / 4) as i32;
 				let absolute = *labels.get(label).ok_or(AssemblyError::MissingLabel(*label))? as i32;
 				let offset = (absolute - current - 1) * 2;
 
-				let instr = match node {
-					Node::Bne { rs1, rs2, .. } => dasm::tier::raw::rv32::bne(*rs1, *rs2, i12!(offset)),
-					Node::Bnez { rs1, .. } => dasm::tier::raw::rv32::bne(*rs1, 0, i12!(offset)),
+				match node {
+					Node::La { rd, .. } => {
+						let absolute_bytes = absolute * 4;
+						text.extend(dasm::tier::raw::rv32::lui(*rd, (absolute_bytes >> 12) as _).to_le_bytes());
+						text.extend(dasm::tier::raw::rv32::addi(*rd, *rd, (absolute_bytes & 0xFFF) as _).to_le_bytes());
+					}
 
-					Node::Bgez { rs1, .. } => dasm::tier::raw::rv32::bge(*rs1, 0, i12!(offset)),
-					Node::Bgeu { rs1, rs2, .. } => dasm::tier::raw::rv32::bgeu(*rs1, *rs2, i12!(offset)),
-					Node::Bge { rs1, rs2, .. } => dasm::tier::raw::rv32::bge(*rs1, *rs2, i12!(offset)),
+					_ => {
+						let instr = match node {
+							Node::Bne { rs1, rs2, .. } => dasm::tier::raw::rv32::bne(*rs1, *rs2, i12!(offset)),
+							Node::Bnez { rs1, .. } => dasm::tier::raw::rv32::bne(*rs1, 0, i12!(offset)),
 
-					Node::Beqz { rs1, .. } => dasm::tier::raw::rv32::beq(*rs1, 0, i12!(offset)),
-					Node::Beq { rs1, rs2, .. } => dasm::tier::raw::rv32::beq(*rs1, *rs2, i12!(offset)),
+							Node::Bgez { rs1, .. } => dasm::tier::raw::rv32::bge(*rs1, 0, i12!(offset)),
+							Node::Bgeu { rs1, rs2, .. } => dasm::tier::raw::rv32::bgeu(*rs1, *rs2, i12!(offset)),
+							Node::Bge { rs1, rs2, .. } => dasm::tier::raw::rv32::bge(*rs1, *rs2, i12!(offset)),
 
-					Node::Blt { rs1, rs2, .. } => dasm::tier::raw::rv32::blt(*rs1, *rs2, i12!(offset)),
-					Node::Bltz { rs1, .. } => dasm::tier::raw::rv32::blt(*rs1, 0, i12!(offset)),
-					Node::Bltu { rs1, rs2, .. } => dasm::tier::raw::rv32::bltu(*rs1, *rs2, i12!(offset)),
+							Node::Beqz { rs1, .. } => dasm::tier::raw::rv32::beq(*rs1, 0, i12!(offset)),
+							Node::Beq { rs1, rs2, .. } => dasm::tier::raw::rv32::beq(*rs1, *rs2, i12!(offset)),
 
-					Node::Jal { rd, .. } => dasm::tier::raw::rv32::jal(*rd, i20!(offset)),
-					Node::Jalr { rd, rs1, .. } => dasm::tier::raw::rv32::jalr(*rd, *rs1, i12!(offset)),
+							Node::Blt { rs1, rs2, .. } => dasm::tier::raw::rv32::blt(*rs1, *rs2, i12!(offset)),
+							Node::Bltz { rs1, .. } => dasm::tier::raw::rv32::blt(*rs1, 0, i12!(offset)),
+							Node::Bltu { rs1, rs2, .. } => dasm::tier::raw::rv32::bltu(*rs1, *rs2, i12!(offset)),
 
-					_ => unreachable!(),
-				};
+							Node::Jal { rd, .. } => dasm::tier::raw::rv32::jal(*rd, i20!(offset)),
+							Node::Jalr { rd, rs1, .. } => dasm::tier::raw::rv32::jalr(*rd, *rs1, i12!(offset)),
 
-				text.extend(instr.to_le_bytes());
+							_ => unreachable!(),
+						};
+
+						text.extend(instr.to_le_bytes());
+					}
+				}
 			}
 
 			Node::Lb { rd, rs1, imm } => text.extend(dasm::tier::raw::rv32::lb(*rd, *rs1, i12!(*imm)).to_le_bytes()),
@@ -147,13 +158,13 @@ pub fn assemble<'a>(nodes: &'a [Node<'a>]) -> Result<Vec<u8>, AssemblyError<'a>>
 			Node::Sw { rs1, rs2, imm } => text.extend(dasm::tier::raw::rv32::sw(*rs1, *rs2, i12!(*imm)).to_le_bytes()),
 
 			// Pseudo instructions
-			Node::Li { reg, imm } => {
+			Node::Li { rd, imm } => {
 				if *imm > 2i32.pow(12) {
 					// TODO: Check this
-					text.extend(dasm::tier::raw::rv32::lui(*reg, (*imm >> 12) as _).to_le_bytes());
-					text.extend(dasm::tier::raw::rv32::addi(*reg, *reg, (*imm & 0xFFF) as _).to_le_bytes());
+					text.extend(dasm::tier::raw::rv32::lui(*rd, (*imm >> 12) as _).to_le_bytes());
+					text.extend(dasm::tier::raw::rv32::addi(*rd, *rd, (*imm & 0xFFF) as _).to_le_bytes());
 				} else {
-					text.extend(dasm::tier::raw::rv32::addi(*reg, 0, *imm as _).to_le_bytes());
+					text.extend(dasm::tier::raw::rv32::addi(*rd, 0, *imm as _).to_le_bytes());
 				}
 			}
 

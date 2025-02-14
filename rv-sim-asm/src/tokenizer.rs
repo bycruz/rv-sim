@@ -27,6 +27,8 @@ pub enum Token<'a> {
 	String(&'a [u8]),
 	Directive(&'a [u8]),
 	Comma,
+	LParen,
+	RParen,
 }
 
 pub type Span = (usize, usize);
@@ -140,6 +142,18 @@ pub fn tokenize(src: &[u8]) -> Result<Vec<Token>, TokenizeError> {
 		if src[ptr] == b'-' {
 			is_negative = true;
 			ptr += 1;
+		}
+
+		if src[ptr] == b'(' {
+			ptr += 1;
+			out.push(Token::LParen);
+			continue;
+		}
+
+		if src[ptr] == b')' {
+			ptr += 1;
+			out.push(Token::RParen);
+			continue;
 		}
 
 		if src[ptr].is_ascii_digit() {

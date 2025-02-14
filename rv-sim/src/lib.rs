@@ -5,7 +5,11 @@ pub struct Emulator<T = i32> {
 	reversals: Vec<Action>,
 
 	registers: [T; 32],
-	pub memory: Vec<u8>,
+	memory: Vec<u8>,
+
+	trap_handler: Box<dyn FnMut(&mut Self)>,
+
+	mcause: u64,
 }
 
 pub enum Instruction {
@@ -59,6 +63,9 @@ pub enum Instruction {
 	Slli { rd: u8, rs1: u8, imm: i32 },
 	Srli { rd: u8, rs1: u8, imm: i32 },
 	Srai { rd: u8, rs1: u8, imm: i32 },
+
+	// Misc
+	Ecall,
 }
 
 #[derive(Debug, Clone)]
@@ -76,12 +83,19 @@ pub enum Action {
 	Branch { cond: Condition, to: i16 },
 	Multiple(Vec<Action>),
 
+	SetMCause { value: u64 },
+	SetMCauseAndTrap { value: u64 },
+
 	WriteToPC { value: usize },
-	// WriteToRegAndPC { rd: u8, to_reg: i32, to_pc: i32 },
+
 	WriteToReg { rd: u8, value: i32 },
 	WriteUpperToReg { rd: u8, value: i32 },
-	LoadToReg { rd: u8, addr: i32 },
-	StoreToMem { value: i32, addr: i32 },
+
+	LoadToReg { rd: u8, addr: i32, size: u8 },
+	LoadUnsignedToReg { rd: u8, addr: i32, size: u8 },
+
+	StoreToMem { value: i32, addr: i32, size: u8 },
+
 	Nothing,
 }
 
@@ -116,6 +130,12 @@ pub enum EmulatorError {
 	ProgramCounterOutOfBounds,
 }
 
+#[derive(Debug, Clone)]
+pub enum MCauseType {
+	Interrupt,
+	Exception,
+}
+
 pub type EmulatorResult<T> = Result<T, EmulatorError>;
 
 impl Emulator {
@@ -125,7 +145,56 @@ impl Emulator {
 			memory: vec![],
 			registers: [0; 32],
 			reversals: vec![],
+			trap_handler: Box::new(Self::default_trap_handler),
+			mcause: 0,
 		}
+	}
+
+	pub fn set_mcause(&mut self, mcause: u64) {
+		self.mcause = mcause;
+	}
+
+	pub fn mcause(&self) -> u64 {
+		self.mcause
+	}
+
+	pub fn mcause_type(&self) -> MCauseType {
+		if self.mcause & 0x8000000000000000 != 0 {
+			MCauseType::Interrupt
+		} else {
+			MCauseType::Exception
+		}
+	}
+
+	pub fn set_mcause_type(&mut self, mcause_type: MCauseType) {
+		match mcause_type {
+			MCauseType::Interrupt => self.mcause &= 0x7fffffffffffffff,
+			MCauseType::Exception => self.mcause |= 0x8000000000000000,
+		}
+	}
+
+	pub fn mcause_userdata(&self) -> u64 {
+		self.mcause & 0x7fffffffffffffff
+	}
+
+	pub fn set_mcause_userdata(&mut self, mcause_userdata: u64) {
+		self.mcause = (self.mcause & 0x8000000000000000) | (mcause_userdata & 0x7fffffffffffffff);
+	}
+
+	pub fn default_trap_handler(&mut self) {
+		// Nothing
+	}
+
+	pub fn set_memory(&mut self, memory: Vec<u8>) {
+		self.memory = memory;
+	}
+
+	pub fn memory(&self) -> &[u8] {
+		&self.memory
+	}
+
+	pub fn set_trap_handler(&mut self, handler: impl FnMut(&mut Self) + 'static) {
+		self.trap_handler = Box::new(handler);
 	}
 
 	pub fn pc(&self) -> usize {
@@ -146,7 +215,7 @@ impl Emulator {
 		}
 	}
 
-	pub fn fetch(&mut self) -> u32 {
+	pub fn fetch_step(&mut self) -> u32 {
 		let instruction = u32::from_le_bytes([
 			self.memory[self.pc + 0],
 			self.memory[self.pc + 1],
@@ -158,7 +227,7 @@ impl Emulator {
 		instruction
 	}
 
-	pub fn decode(&self, instr: u32) -> Instruction {
+	pub fn decode_step(&self, instr: u32) -> Instruction {
 		let opcode = bits!(0..7, instr);
 		let func3 = bits!(12..15, instr);
 		let func7 = bits!(25..32, instr);
@@ -294,11 +363,20 @@ impl Emulator {
 				}
 			}
 
-			_ => panic!("Invalid opcode"),
+			0b1110011 => {
+				let imm = bits!(20..=31, instr);
+				if imm == 0b000000000000 {
+					Instruction::Ecall
+				} else {
+					panic!("Invalid opcode (ebreak not implemented)")
+				}
+			}
+
+			_ => panic!("Invalid opcode {opcode:07b}"),
 		}
 	}
 
-	pub fn execute(&mut self, instr: Instruction) -> Action {
+	pub fn execute_step(&mut self, instr: Instruction) -> Action {
 		let action = match instr {
 			Instruction::Addi { rd, rs1, imm } => Action::WriteToReg {
 				rd,
@@ -308,6 +386,71 @@ impl Emulator {
 			Instruction::Add { rd, rs1, rs2 } => Action::WriteToReg {
 				rd,
 				value: self.read_register(rs1) + self.read_register(rs2),
+			},
+
+			Instruction::And { rd, rs1, rs2 } => Action::WriteToReg {
+				rd,
+				value: self.read_register(rs1) & self.read_register(rs2),
+			},
+
+			Instruction::Andi { rd, rs1, imm } => Action::WriteToReg {
+				rd,
+				value: self.read_register(rs1) & imm,
+			},
+
+			Instruction::Or { rd, rs1, rs2 } => Action::WriteToReg {
+				rd,
+				value: self.read_register(rs1) | self.read_register(rs2),
+			},
+
+			Instruction::Ori { rd, rs1, imm } => Action::WriteToReg {
+				rd,
+				value: self.read_register(rs1) | imm,
+			},
+
+			Instruction::Sll { rd, rs1, rs2 } => Action::WriteToReg {
+				rd,
+				value: self.read_register(rs1) << self.read_register(rs2),
+			},
+
+			Instruction::Slli { rd, rs1, imm } => Action::WriteToReg {
+				rd,
+				value: self.read_register(rs1) << imm,
+			},
+
+			Instruction::Srl { rd, rs1, rs2 } => Action::WriteToReg {
+				rd,
+				value: self.read_register(rs1) >> self.read_register(rs2),
+			},
+
+			Instruction::Srli { rd, rs1, imm } => Action::WriteToReg {
+				rd,
+				value: self.read_register(rs1) >> imm,
+			},
+
+			Instruction::Sra { rd, rs1, rs2 } => Action::WriteToReg {
+				rd,
+				value: self.read_register(rs1) >> self.read_register(rs2),
+			},
+
+			Instruction::Srai { rd, rs1, imm } => Action::WriteToReg {
+				rd,
+				value: self.read_register(rs1) >> imm,
+			},
+
+			Instruction::Sub { rd, rs1, rs2 } => Action::WriteToReg {
+				rd,
+				value: self.read_register(rs1) - self.read_register(rs2),
+			},
+
+			Instruction::Xor { rd, rs1, rs2 } => Action::WriteToReg {
+				rd,
+				value: self.read_register(rs1) ^ self.read_register(rs2),
+			},
+
+			Instruction::Xori { rd, rs1, imm } => Action::WriteToReg {
+				rd,
+				value: self.read_register(rs1) ^ imm,
 			},
 
 			Instruction::Lui { rd, imm } => Action::WriteUpperToReg { rd, value: imm },
@@ -326,6 +469,96 @@ impl Emulator {
 					value: (self.pc as i32 + imm) as usize,
 				},
 			]),
+
+			Instruction::Jalr { rd, rs1, imm } => Action::Multiple(vec![
+				Action::WriteToReg {
+					rd,
+					value: self.pc as i32,
+				},
+				Action::WriteToPC {
+					value: (self.read_register(rs1) + imm as i32) as usize,
+				},
+			]),
+
+			Instruction::Lb { rd, rs1, imm } => Action::LoadToReg {
+				rd,
+				size: 1,
+				addr: self.read_register(rs1) + imm,
+			},
+
+			Instruction::Lbu { rd, rs1, imm } => Action::LoadUnsignedToReg {
+				rd,
+				size: 1,
+				addr: self.read_register(rs1) + imm,
+			},
+
+			Instruction::Lh { rd, rs1, imm } => Action::LoadToReg {
+				rd,
+				size: 2,
+				addr: self.read_register(rs1) + imm,
+			},
+
+			Instruction::Lhu { rd, rs1, imm } => Action::LoadUnsignedToReg {
+				rd,
+				size: 2,
+				addr: self.read_register(rs1) + imm,
+			},
+
+			Instruction::Lw { rd, rs1, imm } => Action::LoadToReg {
+				rd,
+				size: 4,
+				addr: self.read_register(rs1) + imm,
+			},
+
+			Instruction::Sb { rs1, rs2, imm } => Action::StoreToMem {
+				value: self.read_register(rs1),
+				size: 1,
+				addr: self.read_register(rs2) + imm,
+			},
+
+			Instruction::Sh { rs1, rs2, imm } => Action::StoreToMem {
+				value: self.read_register(rs1),
+				size: 2,
+				addr: self.read_register(rs2) + imm,
+			},
+
+			Instruction::Sw { rs1, rs2, imm } => Action::StoreToMem {
+				value: self.read_register(rs1),
+				size: 4,
+				addr: self.read_register(rs2) + imm,
+			},
+
+			Instruction::Slt { rd, rs1, rs2 } => Action::WriteToReg {
+				rd,
+				value: if self.read_register(rs1) < self.read_register(rs2) {
+					1
+				} else {
+					0
+				},
+			},
+
+			Instruction::Sltu { rd, rs1, rs2 } => Action::WriteToReg {
+				rd,
+				value: if (self.read_register(rs1) as u32) < (self.read_register(rs2) as u32) {
+					1
+				} else {
+					0
+				},
+			},
+
+			Instruction::Slti { rd, rs1, imm } => Action::WriteToReg {
+				rd,
+				value: if self.read_register(rs1) < imm { 1 } else { 0 },
+			},
+
+			Instruction::Sltiu { rd, rs1, imm } => Action::WriteToReg {
+				rd,
+				value: if (self.read_register(rs1) as u32) < (imm as u32) {
+					1
+				} else {
+					0
+				},
+			},
 
 			Instruction::Beq { rs1, rs2, imm } => Action::Branch {
 				cond: Condition::Eq(rs1, rs2),
@@ -357,13 +590,16 @@ impl Emulator {
 				to: imm,
 			},
 
-			_ => todo!(),
+			Instruction::Ecall => Action::SetMCauseAndTrap { value: 11 },
 		};
 
 		self.reversals.push(self.prepare_undo(&action));
 
 		match action {
-			Action::WriteToPC { .. } | Action::Branch { .. } => self.act_upon(action),
+			Action::WriteToPC { .. }
+			| Action::Branch { .. }
+			| Action::SetMCause { .. }
+			| Action::SetMCauseAndTrap { .. } => self.act_upon(action),
 
 			// Memory or writeback action
 			other => other,
@@ -383,17 +619,30 @@ impl Emulator {
 				value: self.read_register(*rd),
 			},
 
-			Action::StoreToMem { value: _, addr } => Action::StoreToMem {
+			Action::LoadToReg { rd, addr, .. } | Action::LoadUnsignedToReg { rd, addr, .. } => Action::WriteToReg {
+				rd: *rd,
 				value: i32::from_le_bytes([
 					self.memory[*addr as usize],
 					self.memory[*addr as usize + 1],
 					self.memory[*addr as usize + 2],
 					self.memory[*addr as usize + 3],
 				]),
+			},
+
+			Action::StoreToMem { addr, .. } => Action::StoreToMem {
+				value: i32::from_le_bytes([
+					self.memory[*addr as usize],
+					self.memory[*addr as usize + 1],
+					self.memory[*addr as usize + 2],
+					self.memory[*addr as usize + 3],
+				]),
+				size: 4,
 				addr: *addr,
 			},
 
-			_ => Action::Nothing,
+			Action::SetMCause { .. } | Action::SetMCauseAndTrap { .. } => Action::SetMCause { value: self.mcause },
+
+			Action::Nothing => Action::Nothing,
 		};
 
 		out
@@ -402,7 +651,6 @@ impl Emulator {
 	fn act_upon(&mut self, action: Action) -> Action {
 		match action {
 			Action::WriteToPC { value } => {
-				println!("PC: {value}");
 				self.pc = value as usize;
 				Action::Nothing
 			}
@@ -432,7 +680,6 @@ impl Emulator {
 				Action::Nothing
 			}
 
-			// Memory
 			Action::WriteToReg { rd, value } => {
 				self.write_register(rd, value);
 
@@ -448,20 +695,61 @@ impl Emulator {
 				Action::Nothing
 			}
 
-			Action::LoadToReg { rd, addr } => {
-				let n = i32::from_le_bytes([
-					self.memory[addr as usize],
-					self.memory[addr as usize + 1],
-					self.memory[addr as usize + 2],
-					self.memory[addr as usize + 3],
-				]);
+			Action::LoadToReg { rd, addr, size } => {
+				let n = match size {
+					1 => self.memory[addr as usize] as i32,
+					2 => i16::from_le_bytes([self.memory[addr as usize], self.memory[addr as usize + 1]]) as i32,
+					4 => i32::from_le_bytes([
+						self.memory[addr as usize],
+						self.memory[addr as usize + 1],
+						self.memory[addr as usize + 2],
+						self.memory[addr as usize + 3],
+					]),
+					_ => panic!("Invalid size for load"),
+				};
 
 				Action::WriteToReg { rd, value: n }
 			}
 
-			// Writeback
-			Action::StoreToMem { value, addr } => {
-				self.memory[addr as usize..addr as usize + 4].copy_from_slice(&value.to_le_bytes());
+			Action::LoadUnsignedToReg { rd, addr, size } => {
+				let n = match size {
+					1 => self.memory[addr as usize] as u32,
+					2 => u16::from_le_bytes([self.memory[addr as usize], self.memory[addr as usize + 1]]) as u32,
+					4 => u32::from_le_bytes([
+						self.memory[addr as usize],
+						self.memory[addr as usize + 1],
+						self.memory[addr as usize + 2],
+						self.memory[addr as usize + 3],
+					]),
+					_ => panic!("Invalid size for load"),
+				};
+
+				Action::WriteToReg { rd, value: n as i32 }
+			}
+
+			Action::StoreToMem { value, addr, size } => {
+				let bytes = value.to_le_bytes();
+
+				for i in 0..size {
+					self.memory[addr as usize + i as usize] = bytes[i as usize];
+				}
+
+				Action::Nothing
+			}
+
+			Action::SetMCause { value } => {
+				self.set_mcause(value);
+
+				Action::Nothing
+			}
+
+			Action::SetMCauseAndTrap { value } => {
+				self.set_mcause(value);
+
+				let mut handler = std::mem::replace(&mut self.trap_handler, Box::new(|_| {}));
+				handler(self);
+				self.trap_handler = handler;
+
 				Action::Nothing
 			}
 
@@ -469,18 +757,20 @@ impl Emulator {
 		}
 	}
 
-	pub fn memory(&mut self, action: Action) -> Action {
+	fn memory_step(&mut self, action: Action) -> Action {
 		self.reversals.push(self.prepare_undo(&action));
 
 		match action {
-			Action::LoadToReg { .. } | Action::StoreToMem { .. } => self.act_upon(action),
+			Action::LoadToReg { .. } | Action::LoadUnsignedToReg { .. } | Action::StoreToMem { .. } => {
+				self.act_upon(action)
+			}
 
 			// Writeback-only action
 			other => other,
 		}
 	}
 
-	pub fn writeback(&mut self, action: Action) {
+	pub fn writeback_step(&mut self, action: Action) {
 		self.reversals.push(self.prepare_undo(&action));
 
 		match action {
@@ -499,11 +789,11 @@ impl Emulator {
 			return Err(EmulatorError::ProgramCounterOutOfBounds);
 		}
 
-		let instr = self.fetch();
-		let instr = self.decode(instr);
-		let outcome = self.execute(instr);
-		let outcome = self.memory(outcome);
-		self.writeback(outcome);
+		let instr = self.fetch_step();
+		let instr = self.decode_step(instr);
+		let outcome = self.execute_step(instr);
+		let outcome = self.memory_step(outcome);
+		self.writeback_step(outcome);
 
 		Ok(())
 	}

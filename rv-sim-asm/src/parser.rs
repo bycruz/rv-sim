@@ -63,6 +63,9 @@ pub enum Node<'a> {
 	// Jump
 	Jal { rd: u8, label: &'a [u8] },
 	Jalr { rd: u8, rs1: u8, label: &'a [u8] },
+
+	// Misc
+	Ecall,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -501,6 +504,8 @@ pub fn parse(tokens: Vec<Token>) -> Result<Vec<Node>, ParseError> {
 				}
 
 				b"nop" => Node::Addi { rd: 0, rs1: 0, imm: 0 },
+
+				b"ecall" => Node::Ecall,
 
 				_ => return Err(ParseError::UnknownInstruction(id)),
 			};

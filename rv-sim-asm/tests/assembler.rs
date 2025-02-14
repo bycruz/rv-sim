@@ -44,6 +44,20 @@ fn test_assemble_data_and_text() {
 	);
 }
 
+macro_rules! i20 {
+	($imm:expr) => {{
+		let val = $imm as i32 as u32;
+		(val & 0b01111111111111111111111111111111) | ((val & 0b10000000000000000000000000000000) >> 12)
+	}};
+}
+
+macro_rules! i12 {
+	($imm:expr) => {{
+		let val = $imm as i16 as u16;
+		(val & 0b011111111111) | ((val & 0b1000000000000000) >> 4)
+	}};
+}
+
 #[test]
 fn test_assemble_label() {
 	let nodes = vec![
@@ -60,7 +74,7 @@ fn test_assemble_label() {
 		[
 			dasm::tier::raw::rv32::addi(0, 0, 0).to_le_bytes(),
 			dasm::tier::raw::rv32::addi(0, 0, 0).to_le_bytes(),
-			dasm::tier::raw::rv32::beq(0, 0, -2).to_le_bytes()
+			dasm::tier::raw::rv32::beq(0, 0, i12!(-6)).to_le_bytes()
 		]
 		.concat()
 	);

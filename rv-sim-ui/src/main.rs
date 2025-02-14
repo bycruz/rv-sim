@@ -82,6 +82,51 @@ impl App {
 		}
 	}
 
+	pub fn trap_handler(emu: &mut rv_sim::Emulator) {
+		let mem = emu.memory();
+
+		match emu.mcause_type() {
+			rv_sim::MCauseType::Interrupt => {
+				println!("Interrupt detected");
+			}
+			rv_sim::MCauseType::Exception => match emu.mcause_userdata() {
+				8 | 9 | 11 => {
+					let syscall = emu.read_register(17); /* a7 */
+
+					match syscall {
+						1 => {
+							// print int
+							println!("{}", emu.read_register(10));
+						}
+
+						2 => todo!("print float"),
+						3 => todo!("print double"),
+
+						4 => {
+							// print string
+							let addr = emu.read_register(10) as usize; /* a0 */
+
+							let mut i = 0;
+							while mem[addr + i] != 0 {
+								print!("{}", mem[addr + i] as char);
+								i += 1;
+							}
+
+							println!();
+						}
+
+						other => {
+							println!("Unknown syscall: {other}");
+						}
+					}
+				}
+				other => {
+					println!("Unknown exception: {:#x}", other);
+				}
+			},
+		}
+	}
+
 	pub fn update(&mut self, message: Message) {
 		match message {
 			Message::New => {
@@ -140,7 +185,9 @@ impl App {
 						Ok(ast) => match rv_sim_asm::assembler::assemble(&ast) {
 							Ok(bytes) => {
 								let mut emulator = rv_sim::Emulator::new();
-								emulator.memory = bytes;
+								emulator.set_memory(bytes);
+								emulator.set_trap_handler(Self::trap_handler);
+
 								active.emulator = Some(emulator);
 
 								self.append_to_console(&format!("Assembled in {}s\n", now.elapsed().as_secs_f32()));
@@ -284,10 +331,19 @@ impl App {
 			.into()
 	}
 
+	pub fn text_segment_view(&self) -> iced::Element<Message> {
+		text("TODO: Text segment view").height(Length::Fill).into()
+	}
+
+	pub fn data_segment_view(&self) -> iced::Element<Message> {
+		text("TODO: Data segment view").height(Length::Fill).into()
+	}
+
 	pub fn execute(&self) -> iced::Element<Message> {
-		column!["TODO: Execute page"]
+		column![self.text_segment_view(), self.data_segment_view()]
 			.width(Length::Fill)
-			.height(Length::FillPortion(96))
+			.height(Length::FillPortion(80))
+			.spacing(8)
 			.into()
 	}
 
@@ -352,7 +408,7 @@ impl App {
 
 		let reg_size = 14;
 		let reg_count = 33;
-		let padding = 3;
+		let padding = 4;
 
 		container(
 			column(registers.into_iter().map(|(name, val)| {

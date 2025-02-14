@@ -110,6 +110,14 @@ macro_rules! i16_from_i12 {
 	}};
 }
 
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum EmulatorError {
+	#[error("Program counter out of bounds")]
+	ProgramCounterOutOfBounds,
+}
+
+pub type EmulatorResult<T> = Result<T, EmulatorError>;
+
 impl Emulator {
 	pub fn new() -> Self {
 		Self {
@@ -118,6 +126,10 @@ impl Emulator {
 			registers: [0; 32],
 			reversals: vec![],
 		}
+	}
+
+	pub fn pc(&self) -> usize {
+		self.pc
 	}
 
 	pub fn registers(&self) -> &[i32; 32] {
@@ -180,12 +192,15 @@ impl Emulator {
 			},
 
 			0b1100011 => {
+				// The immediate is aligned so the first bit is always 0.
 				let imm = ((bits!(31..=31, instr) << 12)
 					| (bits!(7..=7, instr) << 11)
 					| (bits!(25..=30, instr) << 5)
 					| (bits!(8..=11, instr) << 1)) as u16;
 
-				let imm = i16_from_i12!(imm);
+				// Shift by 1 (multiply by 2) for alignment
+				// TODO: Maybe shouldn't have this in the decoder and move it to the executor?
+				let imm = i16_from_i12!(imm) << 1;
 
 				let rs1 = bits!(15..=19, instr) as u8;
 				let rs2 = bits!(20..=24, instr) as u8;
@@ -393,8 +408,6 @@ impl Emulator {
 			}
 
 			Action::Branch { cond, to } => {
-				println!("Branch: {cond:?} to {to}");
-
 				let cond = match cond {
 					Condition::Eq(a, b) => self.read_register(a) == self.read_register(b),
 					Condition::Ne(a, b) => self.read_register(a) != self.read_register(b),
@@ -405,9 +418,7 @@ impl Emulator {
 				};
 
 				if cond {
-					println!("old: {}", self.pc);
-					self.pc = (self.pc as i32 + (to as i32 * 4)) as usize;
-					println!("new: {}", self.pc);
+					self.pc = (self.pc as i32 + to as i32) as usize;
 				}
 
 				Action::Nothing
@@ -483,18 +494,26 @@ impl Emulator {
 		}
 	}
 
-	pub fn step(&mut self) {
+	pub fn step(&mut self) -> EmulatorResult<()> {
+		if self.pc >= self.memory.len() {
+			return Err(EmulatorError::ProgramCounterOutOfBounds);
+		}
+
 		let instr = self.fetch();
 		let instr = self.decode(instr);
 		let outcome = self.execute(instr);
 		let outcome = self.memory(outcome);
 		self.writeback(outcome);
+
+		Ok(())
 	}
 
-	pub fn run(&mut self) {
+	pub fn run(&mut self) -> EmulatorResult<()> {
 		while self.pc < self.memory.len() {
-			self.step();
+			self.step()?;
 		}
+
+		Ok(())
 	}
 
 	pub fn undo(&mut self) -> Option<()> {

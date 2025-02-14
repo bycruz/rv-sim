@@ -110,11 +110,9 @@ pub fn assemble<'a>(nodes: &'a [Node<'a>]) -> Result<Vec<u8>, AssemblyError<'a>>
 			| Node::Jal { label, .. }
 			| Node::Jalr { label, .. } => {
 				// TODO: Not quite right, what if there's a data section?
-				let current = (text.len() / 4) as i32;
+				let current = (text.len() / 2) as i32;
 				let absolute = *labels.get(label).ok_or(AssemblyError::MissingLabel(*label))? as i32;
 				let offset = absolute - current;
-
-				println!("offset: {offset}, current: {current}, unsigned: {}", i12!(offset));
 
 				let instr = match node {
 					Node::Bne { rs1, rs2, .. } => dasm::tier::raw::rv32::bne(*rs1, *rs2, i12!(offset)),
@@ -157,7 +155,7 @@ pub fn assemble<'a>(nodes: &'a [Node<'a>]) -> Result<Vec<u8>, AssemblyError<'a>>
 				} else {
 					text.extend(dasm::tier::raw::rv32::addi(*reg, 0, *imm as _).to_le_bytes());
 				}
-			} // other => todo!("{other:#?}"),
+			}
 		}
 	}
 

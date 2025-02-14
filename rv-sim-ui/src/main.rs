@@ -23,20 +23,12 @@ impl Default for App {
 	fn default() -> Self {
 		Self {
 			current_page: Page::Editor,
-			tabs: vec![
-				Tab {
-					name: "main.asm".to_string(),
-					path: None,
-					content: iced::widget::text_editor::Content::with_text("// File 1"),
-					emulator: None,
-				},
-				Tab {
-					name: "main2.asm".to_string(),
-					path: None,
-					content: iced::widget::text_editor::Content::with_text("// File 2"),
-					emulator: None,
-				},
-			],
+			tabs: vec![Tab {
+				name: "main.asm".to_string(),
+				path: None,
+				content: iced::widget::text_editor::Content::new(),
+				emulator: None,
+			}],
 			active_tab: 0,
 			console_content: iced::widget::text_editor::Content::new(),
 		}
@@ -55,7 +47,10 @@ enum Message {
 
 	SwitchTab(usize),
 	EditorAction(iced::widget::text_editor::Action),
+
 	ConsoleAction(iced::widget::text_editor::Action),
+	ConsoleClear,
+	ConsoleCopy,
 
 	SwitchPage(Page),
 }
@@ -67,14 +62,24 @@ enum Page {
 }
 
 impl App {
-	pub fn write_to_console(&mut self, text: String) {
-		self.console_content = iced::widget::text_editor::Content::with_text(&text);
+	pub fn get_title(&self) -> String {
+		// TODO: Could memoize this to avoid the allocation
+		// But the cost isn't too bad.
+		return format!("{} - rv-sim", self.tabs[self.active_tab].name);
 	}
 
-	pub fn append_to_console(&mut self, text: String) {
+	pub fn write_to_console(&mut self, text: &str) {
+		self.console_content = iced::widget::text_editor::Content::with_text(text);
+	}
+
+	pub fn append_to_console(&mut self, text: &str) {
 		let mut current = self.console_content.text();
-		current.push_str(&text);
-		self.write_to_console(current);
+		if current == "\n" {
+			self.write_to_console(text);
+		} else {
+			current.push_str(&text);
+			self.write_to_console(&current);
+		}
 	}
 
 	pub fn update(&mut self, message: Message) {
@@ -128,6 +133,8 @@ impl App {
 				let active = &mut self.tabs[self.active_tab];
 				let asm = active.content.text();
 
+				let now = std::time::Instant::now();
+
 				match rv_sim_asm::tokenizer::tokenize(asm.as_bytes()) {
 					Ok(tokens) => match rv_sim_asm::parser::parse(tokens) {
 						Ok(ast) => match rv_sim_asm::assembler::assemble(&ast) {
@@ -135,27 +142,38 @@ impl App {
 								let mut emulator = rv_sim::Emulator::new();
 								emulator.memory = bytes;
 								active.emulator = Some(emulator);
+
+								self.append_to_console(&format!("Assembled in {}s\n", now.elapsed().as_secs_f32()));
 							}
-							Err(e) => self.append_to_console(format!("Error: {e}\n")),
+							Err(e) => self.append_to_console(&format!("Error: {e}\n")),
 						},
-						Err(e) => self.append_to_console(format!("Error: {e}\n")),
+						Err(e) => self.append_to_console(&format!("Error: {e}\n")),
 					},
-					Err(e) => self.append_to_console(format!("Error: {e}\n")),
+					Err(e) => self.append_to_console(&format!("Error: {e}\n")),
 				}
 			}
 
 			Message::Run => {
 				let active = &mut self.tabs[self.active_tab];
 
+				let now = std::time::Instant::now();
+
 				let emulator = active.emulator.as_mut().unwrap();
-				emulator.run();
+				if let Err(why) = emulator.run() {
+					self.append_to_console(&format!("Error: {why}\n"));
+				}
+
+				self.append_to_console(&format!("Program finished in {}s\n", now.elapsed().as_secs_f32()));
 			}
 
 			Message::Step => {
 				let active = &mut self.tabs[self.active_tab];
 
 				let emulator = active.emulator.as_mut().unwrap();
-				emulator.step();
+
+				if let Err(why) = emulator.step() {
+					self.append_to_console(&format!("Error: {why}\n"));
+				}
 			}
 
 			Message::SwitchTab(i) => {
@@ -171,6 +189,14 @@ impl App {
 				iced::widget::text_editor::Action::Edit(_) => (),
 				_ => self.console_content.perform(action),
 			},
+
+			Message::ConsoleClear => {
+				self.console_content = iced::widget::text_editor::Content::new();
+			}
+
+			Message::ConsoleCopy => {
+				// TODO
+			}
 
 			Message::SwitchPage(to) => {
 				self.current_page = to;
@@ -234,6 +260,7 @@ impl App {
 			.highlight("javascript", iced::highlighter::Theme::Base16Mocha)
 			.font(iced::Font::MONOSPACE)
 			.padding(2)
+			.placeholder("// Some assembly code")
 			.into()
 	}
 
@@ -251,11 +278,34 @@ impl App {
 			.into()
 	}
 
-	pub fn bottom_left_panel(&self) -> iced::Element<Message> {
+	pub fn console(&self) -> iced::Element<Message> {
 		text_editor(&self.console_content)
-			.height(Length::FillPortion(30))
+			.height(Length::FillPortion(90))
 			.padding(2)
 			.on_action(Message::ConsoleAction)
+			.into()
+	}
+
+	pub fn console_toolbar(&self) -> iced::Element<Message> {
+		row![
+			button(text("Clear").size(10).center())
+				.padding(0)
+				.width(40)
+				.on_press(Message::ConsoleClear),
+			button(text("Copy").size(10).center())
+				.padding(0)
+				.width(40)
+				.on_press(Message::ConsoleCopy),
+		]
+		.spacing(4)
+		.align_y(Vertical::Center)
+		.height(Length::FillPortion(10))
+		.into()
+	}
+
+	pub fn bottom_left_panel(&self) -> iced::Element<Message> {
+		column![self.console_toolbar(), self.console()]
+			.height(Length::FillPortion(25))
 			.into()
 	}
 
@@ -274,16 +324,23 @@ impl App {
 	pub fn registers_view(&self) -> iced::Element<Message> {
 		let active = &self.tabs[self.active_tab];
 
-		let registers = active
-			.emulator
-			.as_ref()
-			.map(|emu| emu.registers().iter().map(|reg| reg.to_string()).collect::<Vec<_>>())
-			.unwrap_or_default();
+		let mut registers = vec![];
 
-		column(registers.into_iter().enumerate().map(|(i, reg)| {
+		if let Some(emu) = &active.emulator {
+			registers.extend(
+				emu.registers()
+					.iter()
+					.enumerate()
+					.map(|(i, val)| (format!("x{i}"), *val)),
+			);
+
+			registers.push(("PC".to_string(), emu.pc() as i32));
+		}
+
+		column(registers.into_iter().map(|(name, val)| {
 			row![
-				text(format!("x{}", i)),
-				text(reg).width(Length::Fill).align_x(iced::Alignment::End),
+				text(name).size(13),
+				text(val).width(Length::Fill).size(13).align_x(iced::Alignment::End),
 			]
 			.into()
 		}))
@@ -310,26 +367,5 @@ impl App {
 }
 
 fn main() {
-	let t0 = 5;
-
-	let mut mem = vec![];
-	mem.extend(dasm::tier::raw::rv32::addi(t0, t0, 10).to_le_bytes());
-	mem.extend(dasm::tier::raw::rv32::add(t0, t0, t0).to_le_bytes());
-	mem.extend(dasm::tier::raw::rv32::addi(t0, t0, 10).to_le_bytes());
-	mem.extend(dasm::tier::raw::rv32::addi(t0, t0, 10).to_le_bytes());
-
-	let mut emu = rv_sim::Emulator::new();
-	emu.memory = mem;
-	emu.step();
-	emu.step();
-	emu.step();
-	emu.undo();
-	emu.undo();
-	emu.step();
-	emu.step();
-	emu.step();
-
-	println!("{}", emu.read_register(t0));
-
-	iced::run("rv-sim", App::update, App::view).unwrap();
+	iced::run(App::get_title, App::update, App::view).unwrap();
 }

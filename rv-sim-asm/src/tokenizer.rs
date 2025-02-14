@@ -38,6 +38,9 @@ pub enum TokenizeError {
 
 	#[error("Expected number at {0}")]
 	ExpectedNumber(usize),
+
+	#[error("Unfinished comment at {0}")]
+	UnfinishedComment(usize),
 }
 
 pub fn tokenize(src: &[u8]) -> Result<Vec<Token>, TokenizeError> {
@@ -50,6 +53,26 @@ pub fn tokenize(src: &[u8]) -> Result<Vec<Token>, TokenizeError> {
 		if src[ptr].is_ascii_whitespace() {
 			ptr += 1;
 			continue;
+		}
+
+		if src[ptr] == b'/' {
+			if ptr + 1 < len && src[ptr + 1] == b'/' {
+				ptr += 2;
+				while ptr < len && src[ptr] != b'\n' {
+					ptr += 1;
+				}
+				continue;
+			} else if ptr + 1 < len && src[ptr + 1] == b'*' {
+				ptr += 2;
+				while ptr + 1 < len && !(src[ptr] == b'*' && src[ptr + 1] == b'/') {
+					ptr += 1;
+				}
+				if ptr + 1 == len {
+					return Err(TokenizeError::UnfinishedComment(ptr));
+				}
+				ptr += 2;
+				continue;
+			}
 		}
 
 		if src[ptr] == b',' {

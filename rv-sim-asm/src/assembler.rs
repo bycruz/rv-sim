@@ -43,10 +43,10 @@ pub fn assemble<'a>(nodes: &'a [Node<'a>]) -> Result<Vec<u8>, AssemblyError<'a>>
 	let mut section = Section::Text;
 
 	// Store labels to resolve branches
-	let mut labels = std::collections::HashMap::new();
+	let mut labels = std::collections::HashMap::<&[u8], usize>::new();
 
 	// Store labels that will be exposed to the linker
-	let mut globals = std::collections::HashMap::new();
+	let mut globals = std::collections::HashMap::<&[u8], usize>::new();
 
 	for node in nodes {
 		match node {
@@ -74,6 +74,10 @@ pub fn assemble<'a>(nodes: &'a [Node<'a>]) -> Result<Vec<u8>, AssemblyError<'a>>
 
 			Node::Word(_) if section == Section::Text => return Err(AssemblyError::NoWordInText),
 			Node::Word(w) => data.extend(w.iter().flat_map(|x| x.to_le_bytes())),
+
+			Node::ClearLocalLabels => {
+				labels.retain(|label, _| globals.contains_key(label));
+			}
 
 			Node::Addi { rd, rs1, imm } => text.extend(dasm::tier::raw::rv32::addi(*rd, *rs1, *imm as _).to_le_bytes()),
 			Node::Add { rd, rs1, rs2 } => text.extend(dasm::tier::raw::rv32::add(*rd, *rs1, *rs2).to_le_bytes()),

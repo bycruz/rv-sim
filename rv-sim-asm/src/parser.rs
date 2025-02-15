@@ -11,6 +11,7 @@ pub enum Node<'a> {
 	Half(Vec<u16>),
 	Global(&'a [u8]),
 	Label(&'a [u8]),
+	ClearLocalLabels,
 
 	// Load/Store
 	Lb { rd: u8, rs1: u8, imm: i32 },
@@ -144,7 +145,7 @@ const REGISTERS: &[(&[u8], u8)] = &[
 	(b"x31", 31), (b"t6", 31),
 ];
 
-pub fn parse(tokens: Vec<Token>) -> Result<Vec<Node>, ParseError> {
+pub fn parse<'a>(tokens: &'a [Token]) -> Result<Vec<Node<'a>>, ParseError<'a>> {
 	let len = tokens.len();
 
 	let mut ptr = 0;
@@ -287,6 +288,8 @@ pub fn parse(tokens: Vec<Token>) -> Result<Vec<Node>, ParseError> {
 
 					Node::Global(i)
 				}
+
+				b"rvsim_clear_local_labels" => Node::ClearLocalLabels,
 
 				_ => return Err(ParseError::UnknownDirective(d)),
 			};

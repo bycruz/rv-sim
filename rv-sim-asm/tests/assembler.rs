@@ -2,7 +2,7 @@ use rv_sim_asm::{assembler::assemble, parser::Node};
 
 #[test]
 fn test_assemble_li() {
-	let nodes = vec![Node::Li { reg: 31, imm: 123 }];
+	let nodes = vec![Node::Li { rd: 31, imm: 123 }];
 
 	let bytes = assemble(&nodes).unwrap();
 	assert_eq!(bytes, dasm::tier::raw::rv32::addi(31, 0, 123).to_le_bytes());

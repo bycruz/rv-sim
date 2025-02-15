@@ -1,5 +1,5 @@
 use iced::{
-	Color, Length, Padding,
+	Length, Padding,
 	alignment::Vertical,
 	widget::{button, column, container, horizontal_rule, row, text, text_editor},
 };
@@ -210,34 +210,47 @@ impl App {
 			}
 
 			Message::Assemble => {
-				let tokens = self
-					.tabs
-					.iter()
-					.map(|t| rv_sim_asm::tokenizer::tokenize(t.content.text().as_bytes()));
-
-				let asts = tokens.map(|tokens| {
-					tokens
-						.into_iter()
-						.map(|t| rv_sim_asm::parser::parse(t))
-						.collect::<Result<Vec<_>, _>>()
-				});
-
-				let asm = active.content.text();
-
 				let now = std::time::Instant::now();
 
-				match rv_sim_asm::tokenizer::tokenize(asm.as_bytes()) {
-					Ok(tokens) => match rv_sim_asm::parser::parse(tokens) {
-						Ok(ast) => match rv_sim_asm::assembler::assemble(&ast) {
-							Ok(bytes) => {
-								self.append_to_console(&format!("Assembled in {}s\n", now.elapsed().as_secs_f32()));
-							}
-							Err(e) => self.append_to_console(&format!("Error: {e}\n")),
-						},
-						Err(e) => self.append_to_console(&format!("Error: {e}\n")),
-					},
-					Err(e) => self.append_to_console(&format!("Error: {e}\n")),
-				}
+				let contents = self
+					.tabs
+					.iter()
+					.map(|tab| tab.content.text())
+					.collect::<Vec<_>>()
+					.join("\n.rvsim_clear_local_labels\n");
+
+				let tokens = match rv_sim_asm::tokenizer::tokenize(contents.as_bytes()) {
+					Ok(tokens) => tokens,
+					Err(why) => {
+						self.append_to_console(&format!("Error: {why}\n"));
+						return;
+					}
+				};
+
+				let ast = match rv_sim_asm::parser::parse(&tokens) {
+					Ok(ast) => ast,
+					Err(why) => {
+						self.append_to_console(&format!("Error: {why}\n"));
+						return;
+					}
+				};
+
+				let bytes = match rv_sim_asm::assembler::assemble(&ast) {
+					Ok(bytes) => bytes,
+					Err(why) => {
+						self.append_to_console(&format!("Error: {why}\n"));
+						return;
+					}
+				};
+
+				self.append_to_console(&format!(
+					"Assembled {} bytes in {}s\n",
+					bytes.len(),
+					now.elapsed().as_secs_f32()
+				));
+
+				self.emulator = rv_sim::Emulator::new();
+				self.emulator.set_memory(bytes);
 			}
 
 			Message::Run => {
@@ -251,8 +264,6 @@ impl App {
 			}
 
 			Message::Step => {
-				let active = &mut self.tabs[self.active_tab];
-
 				if let Err(why) = self.emulator.step() {
 					self.append_to_console(&format!("Error: {why}\n"));
 				}
@@ -444,8 +455,6 @@ impl App {
 	}
 
 	pub fn registers_view(&self) -> iced::Element<Message> {
-		let active = &self.tabs[self.active_tab];
-
 		let mut registers = vec![];
 
 		registers.extend(

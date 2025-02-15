@@ -87,7 +87,7 @@ pub fn tokenize(src: &[u8]) -> Result<Vec<Token>, TokenizeError> {
 			ptr += 1;
 
 			let start = ptr;
-			while ptr < len && src[ptr].is_ascii_alphabetic() {
+			while ptr < len && src[ptr].is_ascii_alphabetic() || src[ptr] == b'_' {
 				ptr += 1;
 			}
 

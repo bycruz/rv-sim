@@ -10,12 +10,12 @@ struct Tab {
 	path: Option<std::path::PathBuf>,
 	save_hash: u64,
 	content: iced::widget::text_editor::Content,
-	emulator: Option<rv_sim::Emulator>,
 }
 
 struct App {
 	current_page: Page,
 	tabs: Vec<Tab>,
+	emulator: rv_sim::Emulator,
 	active_tab: usize,
 	console_content: iced::widget::text_editor::Content,
 }
@@ -25,11 +25,16 @@ impl Default for App {
 		Self {
 			current_page: Page::Editor,
 			tabs: vec![Tab {
-				name: "main.s".to_string(),
+				name: "main.s".to_owned(),
 				..Default::default()
 			}],
 			active_tab: 0,
 			console_content: iced::widget::text_editor::Content::new(),
+			emulator: {
+				let mut e = rv_sim::Emulator::new();
+				e.set_trap_handler(Self::trap_handler);
+				e
+			},
 		}
 	}
 }
@@ -205,7 +210,18 @@ impl App {
 			}
 
 			Message::Assemble => {
-				let active = &mut self.tabs[self.active_tab];
+				let tokens = self
+					.tabs
+					.iter()
+					.map(|t| rv_sim_asm::tokenizer::tokenize(t.content.text().as_bytes()));
+
+				let asts = tokens.map(|tokens| {
+					tokens
+						.into_iter()
+						.map(|t| rv_sim_asm::parser::parse(t))
+						.collect::<Result<Vec<_>, _>>()
+				});
+
 				let asm = active.content.text();
 
 				let now = std::time::Instant::now();
@@ -214,12 +230,6 @@ impl App {
 					Ok(tokens) => match rv_sim_asm::parser::parse(tokens) {
 						Ok(ast) => match rv_sim_asm::assembler::assemble(&ast) {
 							Ok(bytes) => {
-								let mut emulator = rv_sim::Emulator::new();
-								emulator.set_memory(bytes);
-								emulator.set_trap_handler(Self::trap_handler);
-
-								active.emulator = Some(emulator);
-
 								self.append_to_console(&format!("Assembled in {}s\n", now.elapsed().as_secs_f32()));
 							}
 							Err(e) => self.append_to_console(&format!("Error: {e}\n")),
@@ -231,12 +241,9 @@ impl App {
 			}
 
 			Message::Run => {
-				let active = &mut self.tabs[self.active_tab];
-
 				let now = std::time::Instant::now();
 
-				let emulator = active.emulator.as_mut().unwrap();
-				if let Err(why) = emulator.run() {
+				if let Err(why) = self.emulator.run() {
 					self.append_to_console(&format!("Error: {why}\n"));
 				}
 
@@ -246,9 +253,7 @@ impl App {
 			Message::Step => {
 				let active = &mut self.tabs[self.active_tab];
 
-				let emulator = active.emulator.as_mut().unwrap();
-
-				if let Err(why) = emulator.step() {
+				if let Err(why) = self.emulator.step() {
 					self.append_to_console(&format!("Error: {why}\n"));
 				}
 			}
@@ -306,16 +311,8 @@ impl App {
 				.spacing(2),
 				row![
 					button("Assemble").on_press(Message::Assemble),
-					button("Run").on_press_maybe(if self.tabs[self.active_tab].emulator.is_some() {
-						Some(Message::Run)
-					} else {
-						None
-					}),
-					button("Step").on_press_maybe(if self.tabs[self.active_tab].emulator.is_some() {
-						Some(Message::Step)
-					} else {
-						None
-					}),
+					button("Run").on_press(Message::Run),
+					button("Step").on_press(Message::Step),
 				]
 				.spacing(2)
 			]
@@ -451,16 +448,15 @@ impl App {
 
 		let mut registers = vec![];
 
-		if let Some(emu) = &active.emulator {
-			registers.extend(
-				emu.registers()
-					.iter()
-					.enumerate()
-					.map(|(i, val)| (format!("x{i}"), *val)),
-			);
+		registers.extend(
+			self.emulator
+				.registers()
+				.iter()
+				.enumerate()
+				.map(|(i, val)| (format!("x{i}"), *val)),
+		);
 
-			registers.push(("PC".to_string(), emu.pc() as i32));
-		}
+		registers.push(("PC".to_string(), self.emulator.pc() as i32));
 
 		let reg_size = 14;
 		let reg_count = 33;

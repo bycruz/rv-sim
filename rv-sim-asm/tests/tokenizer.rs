@@ -73,11 +73,8 @@ fn test_label() {
 #[test]
 fn test_directive() {
 	let tokens = tokenize(b".data").unwrap();
-
-	match tokens[0] {
-		Token::Directive(directive) => assert_eq!(directive, b"data"),
-		_ => panic!("Expected directive token"),
-	}
+	assert_eq!(tokens.len(), 1);
+	assert!(matches!(tokens[0], Token::Directive(b"data")));
 }
 
 #[test]
@@ -88,4 +85,21 @@ fn test_string() {
 		Token::String(string) => assert_eq!(string, b"hello world"),
 		_ => panic!("Expected string token"),
 	}
+}
+
+#[test]
+fn test_hash_comment() {
+	let tokens = tokenize(b"123 # hello\n456").unwrap();
+
+	assert_eq!(tokens.len(), 2);
+	assert!(matches!(tokens[0], Token::Number(123)));
+	assert!(matches!(tokens[1], Token::Number(456)));
+}
+
+#[test]
+fn test_semicolon_comment() {
+	let tokens = tokenize(b"123 ; hello\n456").unwrap();
+	assert_eq!(tokens.len(), 2);
+	assert!(matches!(tokens[0], Token::Number(123)));
+	assert!(matches!(tokens[1], Token::Number(456)));
 }

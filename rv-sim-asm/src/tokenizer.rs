@@ -77,6 +77,14 @@ pub fn tokenize(src: &[u8]) -> Result<Vec<Token>, TokenizeError> {
 			}
 		}
 
+		if src[ptr] == b'#' || src[ptr] == b';' {
+			ptr += 1;
+			while ptr < len && src[ptr] != b'\n' {
+				ptr += 1;
+			}
+			continue;
+		}
+
 		if src[ptr] == b',' {
 			out.push(Token::Comma);
 			ptr += 1;
@@ -87,7 +95,7 @@ pub fn tokenize(src: &[u8]) -> Result<Vec<Token>, TokenizeError> {
 			ptr += 1;
 
 			let start = ptr;
-			while ptr < len && src[ptr].is_ascii_alphabetic() || src[ptr] == b'_' {
+			while ptr < len && (src[ptr].is_ascii_alphabetic() || src[ptr] == b'_') {
 				ptr += 1;
 			}
 

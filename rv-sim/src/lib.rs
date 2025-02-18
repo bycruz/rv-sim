@@ -1,4 +1,4 @@
-pub struct Emulator<T = i32> {
+pub struct Emulator<'emu, T = i32> {
 	pc: usize,
 
 	/// Stores actions that will revert the most recently executed action.
@@ -7,7 +7,7 @@ pub struct Emulator<T = i32> {
 	registers: [T; 32],
 	memory: Vec<u8>,
 
-	trap_handler: Box<dyn FnMut(&mut Self)>,
+	trap_handler: Option<Box<dyn for<'r> FnMut(&'r mut Self) + 'emu>>,
 
 	mcause: u64,
 }
@@ -66,6 +66,7 @@ pub enum Instruction {
 
 	// Misc
 	Ecall,
+	Ebreak,
 }
 
 #[derive(Debug, Clone)]
@@ -130,7 +131,7 @@ pub enum EmulatorError {
 	ProgramCounterOutOfBounds,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum MCauseType {
 	Interrupt,
 	Exception,
@@ -138,14 +139,14 @@ pub enum MCauseType {
 
 pub type EmulatorResult<T> = Result<T, EmulatorError>;
 
-impl Emulator {
+impl<'emu> Emulator<'emu> {
 	pub fn new() -> Self {
 		Self {
 			pc: 0,
 			memory: vec![],
 			registers: [0; 32],
 			reversals: vec![],
-			trap_handler: Box::new(Self::default_trap_handler),
+			trap_handler: Some(Box::new(Self::default_trap_handler)),
 			mcause: 0,
 		}
 	}
@@ -193,8 +194,8 @@ impl Emulator {
 		&self.memory
 	}
 
-	pub fn set_trap_handler(&mut self, handler: impl FnMut(&mut Self) + 'static) {
-		self.trap_handler = Box::new(handler);
+	pub fn set_trap_handler(&mut self, handler: impl for<'r> FnMut(&'r mut Self) + 'emu) {
+		self.trap_handler = Some(Box::new(handler));
 	}
 
 	pub fn pc(&self) -> usize {
@@ -367,8 +368,10 @@ impl Emulator {
 				let imm = bits!(20..=31, instr);
 				if imm == 0b000000000000 {
 					Instruction::Ecall
+				} else if imm == 0b000000000001 {
+					Instruction::Ebreak
 				} else {
-					panic!("Invalid opcode (ebreak not implemented)")
+					panic!("Invalid imm for system instruction")
 				}
 			}
 
@@ -591,6 +594,7 @@ impl Emulator {
 			},
 
 			Instruction::Ecall => Action::SetMCauseAndTrap { value: 11 },
+			Instruction::Ebreak => Action::SetMCauseAndTrap { value: 3 },
 		};
 
 		self.reversals.push(self.prepare_undo(&action));
@@ -746,9 +750,10 @@ impl Emulator {
 			Action::SetMCauseAndTrap { value } => {
 				self.set_mcause(value);
 
-				let mut handler = std::mem::replace(&mut self.trap_handler, Box::new(|_| {}));
-				handler(self);
-				self.trap_handler = handler;
+				if let Some(mut handler) = self.trap_handler.take() {
+					handler(self);
+					self.trap_handler = Some(handler);
+				}
 
 				Action::Nothing
 			}

@@ -68,6 +68,7 @@ pub enum Node<'a> {
 
 	// Misc
 	Ecall,
+	Ebreak,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -563,6 +564,8 @@ pub fn parse<'a>(tokens: &'a [Token]) -> Result<Vec<Node<'a>>, ParseError<'a>> {
 				b"nop" => Node::Addi { rd: 0, rs1: 0, imm: 0 },
 
 				b"ecall" => Node::Ecall,
+
+				b"ebreak" => Node::Ebreak,
 
 				_ => return Err(ParseError::UnknownInstruction(id)),
 			};

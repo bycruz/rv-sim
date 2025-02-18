@@ -12,15 +12,15 @@ struct Tab {
 	content: iced::widget::text_editor::Content,
 }
 
-struct App {
+struct App<'app> {
 	current_page: Page,
 	tabs: Vec<Tab>,
-	emulator: rv_sim::Emulator,
+	emulator: rv_sim::Emulator<'app>,
 	active_tab: usize,
 	console_content: iced::widget::text_editor::Content,
 }
 
-impl Default for App {
+impl Default for App<'_> {
 	fn default() -> Self {
 		Self {
 			current_page: Page::Editor,
@@ -30,11 +30,7 @@ impl Default for App {
 			}],
 			active_tab: 0,
 			console_content: iced::widget::text_editor::Content::new(),
-			emulator: {
-				let mut e = rv_sim::Emulator::new();
-				e.set_trap_handler(Self::trap_handler);
-				e
-			},
+			emulator: rv_sim::Emulator::new(),
 		}
 	}
 }
@@ -66,7 +62,7 @@ enum Page {
 	Execute,
 }
 
-impl App {
+impl<'app> App<'app> {
 	pub fn get_title(&self) -> String {
 		// TODO: Could memoize this to avoid the allocation
 		// But the cost isn't too bad.
@@ -87,48 +83,40 @@ impl App {
 		}
 	}
 
-	pub fn trap_handler(emu: &mut rv_sim::Emulator) {
-		let mem = emu.memory();
+	pub fn trap_handler(app: &'app mut App) -> impl FnMut(&mut rv_sim::Emulator) + 'app {
+		move |emu| {
+			let mem = emu.memory();
 
-		match emu.mcause_type() {
-			rv_sim::MCauseType::Interrupt => {
-				println!("Interrupt detected");
-			}
-			rv_sim::MCauseType::Exception => match emu.mcause_userdata() {
-				8 | 9 | 11 => {
-					let syscall = emu.read_register(17); /* a7 */
+			match emu.mcause_type() {
+				rv_sim::MCauseType::Interrupt => {
+					println!("Interrupt detected");
+				}
+				rv_sim::MCauseType::Exception => match emu.mcause_userdata() {
+					3 => {
+						println!("Breakpoint");
+					}
+					8 | 9 | 11 => {
+						let syscall = emu.read_register(17); /* a7 */
 
-					match syscall {
-						1 => {
-							// print int
-							println!("{}", emu.read_register(10));
-						}
-
-						2 => todo!("print float"),
-						3 => todo!("print double"),
-
-						4 => {
-							// print string
-							let addr = emu.read_register(10) as usize; /* a0 */
-
-							let mut i = 0;
-							while mem[addr + i] != 0 {
-								print!("{}", mem[addr + i] as char);
-								i += 1;
+						match syscall {
+							1 => {
+								app.append_to_console(&format!("{}\n", emu.read_register(10)));
 							}
 
-							println!();
-						}
+							2 => todo!("print float"),
+							3 => todo!("print double"),
+							4 => todo!("print string"),
 
-						other => {
-							println!("Unknown syscall: {other}");
+							other => {
+								println!("Unknown syscall: {other}");
+							}
 						}
 					}
-				}
-				other => {
-					println!("Unknown exception: {:#x}", other);
-				}
-			},
+					other => {
+						println!("Unknown exception: {:#x}", other);
+					}
+				},
+			}
 		}
 	}
 
@@ -251,6 +239,10 @@ impl App {
 
 				self.emulator = rv_sim::Emulator::new();
 				self.emulator.set_memory(bytes);
+				// self.emulator.set_trap_handler(|e| Self::trap_handler(e, self));
+
+				let handler = Self::trap_handler(self);
+				self.emulator.set_trap_handler(handler);
 			}
 
 			Message::Run => {

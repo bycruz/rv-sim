@@ -174,6 +174,7 @@ pub fn assemble<'a>(nodes: &'a [Node<'a>]) -> Result<Vec<u8>, AssemblyError<'a>>
 
 			// Misc
 			Node::Ecall => text.extend(dasm::tier::raw::rv32::ecall().to_le_bytes()),
+			Node::Ebreak => text.extend(dasm::tier::raw::rv32::ebreak().to_le_bytes()),
 		}
 	}
 
